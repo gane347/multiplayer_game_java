@@ -1,0 +1,178 @@
+package client;
+
+import shared.Base;
+import shared.MapObjects;
+import shared.RespawnBeacon;
+import shared.Wall;
+
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridLayout;
+import java.awt.RenderingHints;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+public final class VisualGraphics extends JFrame {
+    private static final int DOT_RADIUS = 12;
+    private static final Color BLUE = new Color(55, 125, 235);
+    private static final Color DARK_BLUE = new Color(20, 70, 160);
+    private static final Color RED = new Color(235, 75, 75);
+    private static final Color DARK_RED = new Color(160, 25, 25);
+
+    private final Session session;
+    private final shared.Map map = new shared.Map();
+    private final GamePanel panel = new GamePanel();
+    private final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
+    private final JLabel statusLabel = new JLabel("Choose a team to join the match", SwingConstants.CENTER);
+    private final JPanel waitingPanel = new JPanel(new BorderLayout(12, 12));
+    private final JButton blueButton = new JButton("Join Blue");
+    private final JButton redButton = new JButton("Join Red");
+
+    public VisualGraphics(Session session) {
+        this.session = session;
+        setTitle("Tanks prototype - " + session.getPlayerId());
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setResizable(false);
+        setLayout(new BorderLayout());
+
+        createWaitingPanel();
+        waitingPanel.setPreferredSize(new Dimension(Session.PANEL_W, Session.PANEL_H));
+        add(waitingPanel, BorderLayout.CENTER);
+
+        panel.setFocusable(true);
+        panel.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent event) {
+                pressedKeys.add(event.getKeyCode());
+            }
+
+            @Override
+            public void keyReleased(KeyEvent event) {
+                pressedKeys.remove(event.getKeyCode());
+            }
+        });
+        session.setUpdateListener(() -> SwingUtilities.invokeLater(this::refreshView));
+
+        Timer movementTimer = new Timer(16, event -> {
+            if (session.isReadyToStart()) {
+                session.move(
+                        pressedKeys.contains(KeyEvent.VK_UP) || pressedKeys.contains(KeyEvent.VK_W),
+                        pressedKeys.contains(KeyEvent.VK_DOWN) || pressedKeys.contains(KeyEvent.VK_S),
+                        pressedKeys.contains(KeyEvent.VK_LEFT) || pressedKeys.contains(KeyEvent.VK_A),
+                        pressedKeys.contains(KeyEvent.VK_RIGHT) || pressedKeys.contains(KeyEvent.VK_D));
+            }
+        });
+        movementTimer.start();
+
+        pack();
+        setVisible(true);
+        refreshView();
+    }
+
+    private void createWaitingPanel() {
+        JLabel titleLabel = new JLabel("Waiting room", SwingConstants.CENTER);
+        titleLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 28));
+        waitingPanel.add(titleLabel, BorderLayout.NORTH);
+        waitingPanel.add(statusLabel, BorderLayout.CENTER);
+
+        JPanel teamButtons = new JPanel(new GridLayout(1, 2, 12, 12));
+        blueButton.setBackground(BLUE);
+        blueButton.setForeground(Color.WHITE);
+        redButton.setBackground(RED);
+        redButton.setForeground(Color.WHITE);
+        blueButton.addActionListener(event -> session.chooseTeam("blue"));
+        redButton.addActionListener(event -> session.chooseTeam("red"));
+        teamButtons.add(blueButton);
+        teamButtons.add(redButton);
+        waitingPanel.add(teamButtons, BorderLayout.SOUTH);
+    }
+
+    private void refreshView() {
+        boolean ready = session.isReadyToStart();
+        if (ready) {
+            remove(waitingPanel);
+            add(panel, BorderLayout.CENTER);
+            panel.requestFocusInWindow();
+        } else {
+            statusLabel.setText(session.getTeam() == null
+                    ? "Choose a team to join the match"
+                    : "Team selected: " + session.getTeam() + ". Waiting for the other players...");
+            blueButton.setEnabled(session.getTeam() == null);
+            redButton.setEnabled(session.getTeam() == null);
+        }
+        revalidate();
+        repaint();
+    }
+
+    private Color teamColor(String team, boolean isLocalPlayer) {
+        if ("blue".equals(team)) {
+            return isLocalPlayer ? DARK_BLUE : BLUE;
+        }
+        if ("red".equals(team)) {
+            return isLocalPlayer ? DARK_RED : RED;
+        }
+        return Color.GRAY;
+    }
+
+    private final class GamePanel extends JPanel {
+        GamePanel() {
+            setBackground(Color.WHITE);
+            setPreferredSize(new Dimension(Session.PANEL_W, Session.PANEL_H));
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D graphics2D = (Graphics2D) graphics;
+            graphics2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+            drawMap(graphics2D);
+
+            int myX = session.getMyX();
+            int myY = session.getMyY();
+            graphics2D.setColor(teamColor(session.getTeam(), true));
+            graphics2D.fillOval(myX, myY, DOT_RADIUS * 2, DOT_RADIUS * 2);
+            graphics2D.setColor(Color.BLACK);
+            graphics2D.drawString(session.getPlayerId() + " (you)", myX - 10, myY - 6);
+
+            for (Map.Entry<String, Session.PlayerState> entry : session.getOtherPlayers().entrySet()) {
+                Session.PlayerState player = entry.getValue();
+                graphics2D.setColor(teamColor(player.team(), false));
+                graphics2D.fillOval(player.x(), player.y(), DOT_RADIUS * 2, DOT_RADIUS * 2);
+                graphics2D.setColor(Color.BLACK);
+                graphics2D.drawString(entry.getKey(), player.x() - 10, player.y() - 6);
+            }
+        }
+
+        private void drawMap(Graphics2D graphics2D) {
+            for (MapObjects object : map.getObjects()) {
+                graphics2D.setColor(object.getColor());
+                if (object instanceof Wall) {
+                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                } else if (object instanceof RespawnBeacon) {
+                    graphics2D.fillOval(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                    graphics2D.setColor(Color.WHITE);
+                    graphics2D.drawOval(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                } else if (object instanceof Base base) {
+                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                    graphics2D.setColor(Color.WHITE);
+                    graphics2D.drawString(base.getTeam() == null ? "-" : base.getTeam(), object.getX() + 16, object.getY() + 30);
+                }
+            }
+        }
+    }
+}
