@@ -3,6 +3,7 @@ package shared;
 import java.util.List;
 
 public final class Map {
+    private final ObjectFactory factory = new DefaultObjectFactory();
     private final List<MapObjects> objects;
 
     public Map() {
@@ -11,19 +12,19 @@ public final class Map {
         int mapHeight = 600;
         int baseSize = 54;
         int beaconSize = 30;
-        
+
         objects = List.of(
-                new Wall(0, 0, mapWidth, wallThickness),
-                new Wall(0, mapHeight - wallThickness, mapWidth, wallThickness),
-                new Wall(0, 0, wallThickness, mapHeight),
-                new Wall(mapWidth - wallThickness, 0, wallThickness, mapHeight),
-                new Base(80, 273, baseSize, "red"),
-                new Base(666, 273, baseSize, "blue"),
-                new Base(373, 90, baseSize, null),
-                new Base(250, 450, baseSize, null),
-                new Base(496, 450, baseSize, null),
-                new RespawnBeacon(58, 210, beaconSize, "red"),
-                new RespawnBeacon(712, 360, beaconSize, "blue")
+                factory.createObject("wall", 0, 0, mapWidth, wallThickness, null),
+                factory.createObject("wall", 0, mapHeight - wallThickness, mapWidth, wallThickness, null),
+                factory.createObject("wall", 0, 0, wallThickness, mapHeight, null),
+                factory.createObject("wall", mapWidth - wallThickness, 0, wallThickness, mapHeight, null),
+                factory.createObject("base", 80, 273, baseSize, baseSize, "red"),
+                factory.createObject("base", 666, 273, baseSize, baseSize, "blue"),
+                factory.createObject("base", 373, 90, baseSize, baseSize, null),
+                factory.createObject("base", 250, 450, baseSize, baseSize, null),
+                factory.createObject("base", 496, 450, baseSize, baseSize, null),
+                factory.createObject("respawnBeacon", 58, 210, beaconSize, beaconSize, "red"),
+                factory.createObject("respawnBeacon", 712, 360, beaconSize, beaconSize, "blue")
         );
     }
 
