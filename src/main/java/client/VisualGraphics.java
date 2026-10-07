@@ -1,5 +1,6 @@
 package client;
 
+import shared.Artifact;
 import shared.Base;
 import shared.MapObjects;
 import shared.RespawnBeacon;
@@ -141,6 +142,7 @@ public final class VisualGraphics extends JFrame {
             graphics2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
             drawMap(graphics2D);
+            drawArtifacts(graphics2D);
 
             int myX = session.getMyX();
             int myY = session.getMyY();
@@ -155,6 +157,17 @@ public final class VisualGraphics extends JFrame {
                 graphics2D.fillOval(player.x(), player.y(), DOT_RADIUS * 2, DOT_RADIUS * 2);
                 graphics2D.setColor(Color.BLACK);
                 graphics2D.drawString(entry.getKey(), player.x() - 10, player.y() - 6);
+            }
+        }
+
+        private void drawArtifacts(Graphics2D graphics2D) {
+            for (Artifact artifact : session.getArtifacts()) {
+                int x = artifact.getX();
+                int y = artifact.getY();
+                graphics2D.setColor(artifact.getColor());
+                graphics2D.fillRoundRect(x, y, artifact.getWidth(), artifact.getHeight(), 6, 6);
+                graphics2D.setColor(Color.WHITE);
+                graphics2D.drawString(artifact.getType().substring(0, 1).toUpperCase(), x + 6, y + 15);
             }
         }
 
