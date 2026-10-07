@@ -2,6 +2,9 @@ package client;
 
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
+import shared.Artifact;
+import shared.ArtifactFactory;
+import shared.DefaultArtifactFactory;
 import shared.RespawnBeacon;
 import shared.MapObjects;
 import shared.Wall;
@@ -9,7 +12,9 @@ import shared.Wall;
 import java.awt.Rectangle;
 import java.net.URI;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,10 +29,15 @@ public final class Session {
         private static final Pattern TEAM_PATTERN = Pattern.compile("\\\"team\\\"\\s*:\\s*\\\"(blue|red)\\\"");
         private static final Pattern POSITION_PATTERN = Pattern.compile(
             "\\\"x\\\"\\s*:\\s*(-?\\d+)\\s*,\\s*\\\"y\\\"\\s*:\\s*(-?\\d+)");
+        private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
+        private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
 
     private static Session instance;
 
     private final shared.Map map = new shared.Map();
+    private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
+    private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
+    private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final String playerId;
     private final Map<String, PlayerState> otherPlayers = new ConcurrentHashMap<>();
     private volatile int myX = 100;
@@ -75,6 +85,10 @@ public final class Session {
         return new HashMap<>(otherPlayers);
     }
 
+    public List<Artifact> getArtifacts() {
+        return List.copyOf(artifacts.values());
+    }
+
     public void chooseTeam(String selectedTeam) {
         if (!"blue".equals(selectedTeam) && !"red".equals(selectedTeam)) {
             return;
@@ -109,7 +123,23 @@ public final class Session {
             myY = nextY;
         }
         sendPosition();
+        checkArtifactPickup();
         updateListener.run();
+    }
+
+    private void checkArtifactPickup() {
+        if (team == null) {
+            return;
+        }
+        Rectangle playerBounds = new Rectangle(myX, myY, DOT_RADIUS * 2, DOT_RADIUS * 2);
+        for (Artifact artifact : artifacts.values()) {
+            Rectangle artifactBounds = new Rectangle(
+                    artifact.getX(), artifact.getY(), artifact.getWidth(), artifact.getHeight());
+            if (playerBounds.intersects(artifactBounds) && requestedPickups.add(artifact.getId())) {
+                send(String.format("{\"type\":\"artifactPickup\",\"id\":\"%s\",\"artifactId\":\"%s\"}",
+                        playerId, artifact.getId()));
+            }
+        }
     }
 
     private boolean collidesWithWall(int x, int y) {
@@ -172,6 +202,15 @@ public final class Session {
     }
 
     private void handleIncoming(String message) {
+        if (message.contains("\"type\":\"artifactSpawn\"")) {
+            handleArtifactSpawn(message);
+            return;
+        }
+        if (message.contains("\"type\":\"artifactRemove\"")) {
+            handleArtifactRemove(message);
+            return;
+        }
+
         Matcher idMatcher = ID_PATTERN.matcher(message);
         if (!idMatcher.find()) {
             return;
@@ -193,6 +232,34 @@ public final class Session {
             int remoteY = hasPosition ? Integer.parseInt(positionMatcher.group(2)) : previous == null ? 100 : previous.y();
             otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam));
         }
+        updateListener.run();
+    }
+
+    private void handleArtifactSpawn(String message) {
+        Matcher idMatcher = ARTIFACT_ID_PATTERN.matcher(message);
+        Matcher kindMatcher = KIND_PATTERN.matcher(message);
+        Matcher positionMatcher = POSITION_PATTERN.matcher(message);
+        if (!idMatcher.find() || !kindMatcher.find() || !positionMatcher.find()) {
+            return;
+        }
+        Artifact artifact = artifactFactory.createArtifact(
+                kindMatcher.group(1),
+                idMatcher.group(1),
+                Integer.parseInt(positionMatcher.group(1)),
+                Integer.parseInt(positionMatcher.group(2)));
+        artifacts.put(artifact.getId(), artifact);
+        checkArtifactPickup();
+        updateListener.run();
+    }
+
+    private void handleArtifactRemove(String message) {
+        Matcher idMatcher = ARTIFACT_ID_PATTERN.matcher(message);
+        if (!idMatcher.find()) {
+            return;
+        }
+        String artifactId = idMatcher.group(1);
+        artifacts.remove(artifactId);
+        requestedPickups.remove(artifactId);
         updateListener.run();
     }
 
