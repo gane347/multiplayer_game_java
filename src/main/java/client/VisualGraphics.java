@@ -39,6 +39,7 @@ public final class VisualGraphics extends JFrame {
     private final GamePanel panel = new GamePanel();
     private final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
     private final JLabel statusLabel = new JLabel("Choose a team to join the match", SwingConstants.CENTER);
+    private final JLabel eventLabel = new JLabel(" ", SwingConstants.CENTER);
     private final JPanel waitingPanel = new JPanel(new BorderLayout(12, 12));
     private final JButton blueButton = new JButton("Join Blue");
     private final JButton redButton = new JButton("Join Red");
@@ -49,6 +50,7 @@ public final class VisualGraphics extends JFrame {
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
         setLayout(new BorderLayout());
+        add(eventLabel, BorderLayout.SOUTH);
 
         createWaitingPanel();
         waitingPanel.setPreferredSize(new Dimension(Session.PANEL_W, Session.PANEL_H));
@@ -67,6 +69,43 @@ public final class VisualGraphics extends JFrame {
             }
         });
         session.setUpdateListener(() -> SwingUtilities.invokeLater(this::refreshView));
+        session.addConnectionObserver(new ConnectionObserver() {
+            @Override
+            public void onConnected() {
+                SwingUtilities.invokeLater(() -> statusLabel.setText("Connected to server"));
+            }
+
+            @Override
+            public void onDisconnected(String reason) {
+                SwingUtilities.invokeLater(() -> statusLabel.setText("Disconnected from server"));
+            }
+
+            @Override
+            public void onError(Exception exception) {
+                SwingUtilities.invokeLater(() -> statusLabel.setText("Connection error"));
+            }
+
+            @Override
+            public void onUsernameTaken() {
+                SwingUtilities.invokeLater(() -> {
+                    statusLabel.setText("Username taken. Restart with a different username.");
+                    blueButton.setEnabled(false);
+                    redButton.setEnabled(false);
+                });
+            }
+
+            @Override
+            public void onPlayerConnected(String playerId) {
+                SwingUtilities.invokeLater(() ->
+                        eventLabel.setText(playerId + " joined the game"));
+            }
+
+            @Override
+            public void onPlayerDisconnected(String playerId) {
+                SwingUtilities.invokeLater(() ->
+                        eventLabel.setText(playerId + " left the game"));
+            }
+        });
 
         Timer movementTimer = new Timer(16, event -> {
             if (session.isReadyToStart()) {
@@ -103,6 +142,12 @@ public final class VisualGraphics extends JFrame {
     }
 
     private void refreshView() {
+        if (session.isUsernameTaken()) {
+            statusLabel.setText("Username taken. Restart with a different username.");
+            blueButton.setEnabled(false);
+            redButton.setEnabled(false);
+            return;
+        }
         boolean ready = session.isReadyToStart();
         if (ready) {
             remove(waitingPanel);
