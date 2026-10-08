@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,11 +39,13 @@ public final class Session {
     private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
+    private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
     private final String playerId;
     private final Map<String, PlayerState> otherPlayers = new ConcurrentHashMap<>();
     private volatile int myX = 100;
     private volatile int myY = 100;
     private volatile String team;
+    private volatile boolean usernameTaken;
     private volatile Runnable updateListener = () -> { };
     private WebSocketClient wsClient;
 
@@ -72,6 +75,24 @@ public final class Session {
 
     public String getTeam() {
         return team;
+    }
+
+    public boolean isUsernameTaken() {
+        return usernameTaken;
+    }
+
+    public void addConnectionObserver(ConnectionObserver observer) {
+        if (observer == null) {
+            return;
+        }
+        connectionObservers.add(observer);
+        if (usernameTaken) {
+            observer.onUsernameTaken();
+        }
+    }
+
+    public void removeConnectionObserver(ConnectionObserver observer) {
+        connectionObservers.remove(observer);
     }
 
     public boolean isReadyToStart() {
@@ -162,22 +183,33 @@ public final class Session {
                 @Override
                 public void onOpen(ServerHandshake handshakedata) {
                     System.out.println("[client:" + playerId + "] connected to " + serverUri);
+                    connectionObservers.forEach(ConnectionObserver::onConnected);
                     send(String.format("{\"type\":\"join\",\"id\":\"%s\"}", playerId));
                 }
 
                 @Override
                 public void onMessage(String message) {
+                    if (message.contains("\"type\":\"usernameTaken\"")) {
+                        usernameTaken = true;
+                        connectionObservers.forEach(ConnectionObserver::onUsernameTaken);
+                        close();
+                        return;
+                    }
                     handleIncoming(message);
                 }
 
                 @Override
                 public void onClose(int code, String reason, boolean remote) {
                     System.out.println("[client:" + playerId + "] disconnected: " + reason);
+                    if (!usernameTaken) {
+                        connectionObservers.forEach(observer -> observer.onDisconnected(reason));
+                    }
                 }
 
                 @Override
                 public void onError(Exception ex) {
                     System.err.println("[client:" + playerId + "] error: " + ex.getMessage());
+                    connectionObservers.forEach(observer -> observer.onError(ex));
                 }
             };
             wsClient.connect();
@@ -222,6 +254,7 @@ public final class Session {
 
         if (message.contains("\"type\":\"leave\"")) {
             otherPlayers.remove(id);
+            connectionObservers.forEach(observer -> observer.onPlayerDisconnected(id));
         } else {
             PlayerState previous = otherPlayers.get(id);
             Matcher teamMatcher = TEAM_PATTERN.matcher(message);
@@ -231,6 +264,9 @@ public final class Session {
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
             int remoteY = hasPosition ? Integer.parseInt(positionMatcher.group(2)) : previous == null ? 100 : previous.y();
             otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam));
+            if (previous == null && message.contains("\"type\":\"join\"")) {
+                connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
+            }
         }
         updateListener.run();
     }
