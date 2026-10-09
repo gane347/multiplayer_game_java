@@ -1,14 +1,5 @@
 package client;
 
-import org.java_websocket.client.WebSocketClient;
-import org.java_websocket.handshake.ServerHandshake;
-import shared.Artifact;
-import shared.ArtifactFactory;
-import shared.DefaultArtifactFactory;
-import shared.RespawnBeacon;
-import shared.MapObjects;
-import shared.Wall;
-
 import java.awt.Rectangle;
 import java.net.URI;
 import java.util.HashMap;
@@ -19,6 +10,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.handshake.ServerHandshake;
+
+import shared.Artifact;
+import shared.ArtifactFactory;
+import shared.DefaultArtifactFactory;
+import shared.MapObjects;
+import shared.RespawnBeacon;
+import shared.Wall;
 
 public final class Session {
     public static final int PANEL_W = 800;
@@ -33,14 +34,14 @@ public final class Session {
         private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
         private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
 
-    private static Session instance;
+    private final static Session instance = new Session();
 
     private final shared.Map map = new shared.Map();
     private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
-    private final String playerId;
+    private String playerId;
     private final Map<String, PlayerState> otherPlayers = new ConcurrentHashMap<>();
     private volatile int myX = 100;
     private volatile int myY = 100;
@@ -49,15 +50,15 @@ public final class Session {
     private volatile Runnable updateListener = () -> { };
     private WebSocketClient wsClient;
 
-    private Session(String playerId, String serverUri) {
-        this.playerId = playerId;
+    private Session() {
+    }
+
+    public void setup(String playerId, String serverUri) {
+        instance.playerId = playerId;
         connect(serverUri);
     }
 
-    public static synchronized Session getInstance(String playerId, String serverUri) {
-        if (instance == null) {
-            instance = new Session(playerId, serverUri);
-        }
+    public static Session getInstance() {
         return instance;
     }
 

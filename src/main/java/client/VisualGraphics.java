@@ -1,18 +1,5 @@
 package client;
 
-import shared.Artifact;
-import shared.Base;
-import shared.MapObjects;
-import shared.RespawnBeacon;
-import shared.Wall;
-
-import javax.swing.JButton;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -26,6 +13,21 @@ import java.awt.event.KeyEvent;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+
+import shared.Artifact;
+import shared.Base;
+import shared.MapObjects;
+import shared.RespawnBeacon;
+import shared.Wall;
 
 public final class VisualGraphics extends JFrame {
     private static final int DOT_RADIUS = 12;
@@ -43,6 +45,8 @@ public final class VisualGraphics extends JFrame {
     private final JPanel waitingPanel = new JPanel(new BorderLayout(12, 12));
     private final JButton blueButton = new JButton("Join Blue");
     private final JButton redButton = new JButton("Join Red");
+    private final AtomicBoolean refreshQueued = new AtomicBoolean();
+    private boolean gameStarted;
 
     public VisualGraphics(Session session) {
         this.session = session;
@@ -68,7 +72,7 @@ public final class VisualGraphics extends JFrame {
                 pressedKeys.remove(event.getKeyCode());
             }
         });
-        session.setUpdateListener(() -> SwingUtilities.invokeLater(this::refreshView));
+        session.setUpdateListener(this::scheduleRefresh);
         session.addConnectionObserver(new ConnectionObserver() {
             @Override
             public void onConnected() {
@@ -141,6 +145,15 @@ public final class VisualGraphics extends JFrame {
         waitingPanel.add(teamButtons, BorderLayout.SOUTH);
     }
 
+    private void scheduleRefresh() {
+        if (refreshQueued.compareAndSet(false, true)) {
+            SwingUtilities.invokeLater(() -> {
+                refreshQueued.set(false);
+                refreshView();
+            });
+        }
+    }
+
     private void refreshView() {
         if (session.isUsernameTaken()) {
             statusLabel.setText("Username taken. Restart with a different username.");
@@ -149,19 +162,24 @@ public final class VisualGraphics extends JFrame {
             return;
         }
         boolean ready = session.isReadyToStart();
-        if (ready) {
+        if (ready && !gameStarted) {
             remove(waitingPanel);
             add(panel, BorderLayout.CENTER);
-            panel.requestFocusInWindow();
+            gameStarted = true;
         } else {
-            statusLabel.setText(session.getTeam() == null
-                    ? "Choose a team to join the match"
-                    : "Team selected: " + session.getTeam() + ". Waiting for the other players...");
-            blueButton.setEnabled(session.getTeam() == null);
-            redButton.setEnabled(session.getTeam() == null);
+            if (!ready) {
+                statusLabel.setText(session.getTeam() == null
+                        ? "Choose a team to join the match"
+                        : "Team selected: " + session.getTeam() + ". Waiting for the other players...");
+                blueButton.setEnabled(session.getTeam() == null);
+                redButton.setEnabled(session.getTeam() == null);
+            }
         }
         revalidate();
         repaint();
+        if (ready && gameStarted && !panel.isFocusOwner()) {
+            SwingUtilities.invokeLater(panel::requestFocusInWindow);
+        }
     }
 
     private Color teamColor(String team, boolean isLocalPlayer) {
