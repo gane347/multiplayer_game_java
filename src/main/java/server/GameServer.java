@@ -1,13 +1,5 @@
 package server;
 
-import org.java_websocket.WebSocket;
-import org.java_websocket.handshake.ClientHandshake;
-import org.java_websocket.server.WebSocketServer;
-import shared.Artifact;
-import shared.ArtifactFactory;
-import shared.DefaultArtifactFactory;
-import shared.MapObjects;
-
 import java.awt.Rectangle;
 import java.net.InetSocketAddress;
 import java.util.Collections;
@@ -22,6 +14,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import org.java_websocket.WebSocket;
+import org.java_websocket.handshake.ClientHandshake;
+import org.java_websocket.server.WebSocketServer;
+
+import shared.Artifact;
+import shared.ArtifactFactory;
+import shared.DefaultArtifactFactory;
+import shared.MapObjects;
 
 /**
  * Minimal WebSocket relay server.
@@ -48,6 +49,7 @@ public class GameServer extends WebSocketServer {
 
     private final Set<WebSocket> clients = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Map<WebSocket, String> playerMessages = new ConcurrentHashMap<>();
+    private final Map<String, WebSocket> playerConnections = new ConcurrentHashMap<>();
     private static final Pattern ID_PATTERN = Pattern.compile("\\\"id\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
     private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
 
@@ -68,7 +70,7 @@ public class GameServer extends WebSocketServer {
 
     @Override
     public void onOpen(WebSocket conn, ClientHandshake handshake) {
-        clients.add(conn);
+        attach(conn);
         for (String message : playerMessages.values()) {
             conn.send(message);
         }
@@ -80,10 +82,13 @@ public class GameServer extends WebSocketServer {
 
     @Override
     public void onClose(WebSocket conn, int code, String reason, boolean remote) {
-        clients.remove(conn);
+        detach(conn);
         String playerId = extractId(playerMessages.remove(conn));
         if (playerId != null) {
-            broadcast(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId), conn);
+            playerConnections.remove(playerId, conn);
+        }
+        if (playerId != null) {
+            notify(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId), conn);
         }
         if (clients.isEmpty()) {
             artifacts.clear();
@@ -97,15 +102,36 @@ public class GameServer extends WebSocketServer {
             handleArtifactPickup(message);
             return;
         }
-        if (message.contains("\"type\":\"join\"")
-                || message.contains("\"type\":\"team\"")
+        if (message.contains("\"type\":\"join\"")) {
+            String playerId = extractId(message);
+            if (playerId == null) {
+                return;
+            }
+            WebSocket existingConnection = playerConnections.putIfAbsent(playerId, conn);
+            if (existingConnection != null && existingConnection != conn) {
+                conn.send("{\"type\":\"usernameTaken\"}");
+                System.out.println("[server] rejected duplicate username: " + playerId);
+                return;
+            }
+            if (playerMessages.putIfAbsent(conn, message) != null) {
+                return;
+            }
+        } else if (message.contains("\"type\":\"team\"")
                 || message.contains("\"type\":\"position\"")) {
             playerMessages.put(conn, message);
         }
-        broadcast(message, conn);
+        notify(message, conn);
     }
 
-    private void broadcast(String message, WebSocket sender) {
+    private void attach(WebSocket client) {
+        clients.add(client);
+    }
+
+    private void detach(WebSocket client) {
+        clients.remove(client);
+    }
+
+    private void notify(String message, WebSocket sender) {
         for (WebSocket client : clients) {
             if (client != sender && client.isOpen()) {
                 client.send(message);
@@ -114,11 +140,7 @@ public class GameServer extends WebSocketServer {
     }
 
     private void broadcastToAll(String message) {
-        for (WebSocket client : clients) {
-            if (client.isOpen()) {
-                client.send(message);
-            }
-        }
+        notify(message, null);
     }
 
     private void spawnArtifact() {

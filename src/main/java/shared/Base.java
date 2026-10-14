@@ -6,7 +6,11 @@ public final class Base extends MapObjects {
     private final String team;
 
     public Base(int x, int y, int size, String team) {
-        super(x, y, size, size);
+        this(x, y, size, size, team);
+    }
+
+    public Base(int x, int y, int width, int height, String team) {
+        super(x, y, width, height);
         this.team = team;
     }
 
@@ -16,12 +20,8 @@ public final class Base extends MapObjects {
 
     @Override
     public Color getColor() {
-        if ("blue".equals(team)) {
-            return new Color(55, 125, 235);
-        }
-        if ("red".equals(team)) {
-            return new Color(235, 75, 75);
-        }
+        if ("blue".equals(team)) return new Color(55, 125, 235);
+        if ("red".equals(team)) return new Color(235, 75, 75);
         return new Color(165, 165, 170);
     }
 }

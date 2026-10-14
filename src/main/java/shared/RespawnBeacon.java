@@ -6,13 +6,15 @@ public final class RespawnBeacon extends MapObjects {
     private final String team;
 
     public RespawnBeacon(int x, int y, int size, String team) {
-        super(x, y, size, size);
+        this(x, y, size, size, team);
+    }
+
+    public RespawnBeacon(int x, int y, int width, int height, String team) {
+        super(x, y, width, height);
         this.team = team;
     }
 
-    public String getTeam() {
-        return team;
-    }
+    public String getTeam() { return team; }
 
     @Override
     public Color getColor() {

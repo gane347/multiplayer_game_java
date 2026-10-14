@@ -8,7 +8,5 @@ public final class Wall extends MapObjects {
     }
 
     @Override
-    public Color getColor() {
-        return new Color(70, 70, 78);
-    }
+    public Color getColor() { return new Color(165, 165, 170); }
 }
