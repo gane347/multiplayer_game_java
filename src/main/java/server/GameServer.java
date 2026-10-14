@@ -179,10 +179,6 @@ public class GameServer extends WebSocketServer implements Subject {
         }
     }
 
-    private void broadcastToAll(String message) {
-        notifyAll(message);
-    }
-
     private void disconnect(SocketObserver client) {
         WebSocket connection = client.getConnection();
         String playerId = extractId(playerMessages.get(connection));
@@ -235,7 +231,7 @@ public class GameServer extends WebSocketServer implements Subject {
 
         Artifact artifact = artifactFactory.createArtifact(type, id, spot.x, spot.y);
         artifacts.put(id, artifact);
-        broadcastToAll(spawnMessage(artifact));
+        notifyAll(spawnMessage(artifact));
         System.out.println("[server] spawned " + type + " " + id + " at " + spot.x + "," + spot.y);
     }
 
@@ -280,7 +276,7 @@ public class GameServer extends WebSocketServer implements Subject {
         String playerId = extractId(message);
         Artifact artifact = artifacts.remove(artifactId);
         if (artifact != null) {
-            broadcastToAll(String.format("{\"type\":\"artifactRemove\",\"artifactId\":\"%s\",\"by\":\"%s\"}",
+            notifyAll(String.format("{\"type\":\"artifactRemove\",\"artifactId\":\"%s\",\"by\":\"%s\"}",
                     artifactId, playerId));
             System.out.println("[server] " + playerId + " picked up " + artifact.getType() + " " + artifactId);
         }
