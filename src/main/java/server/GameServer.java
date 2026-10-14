@@ -2,7 +2,6 @@ package server;
 
 import java.awt.Rectangle;
 import java.net.InetSocketAddress;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -23,6 +22,7 @@ import shared.Artifact;
 import shared.ArtifactFactory;
 import shared.DefaultArtifactFactory;
 import shared.MapObjects;
+import shared.IObserver;
 
 /**
  * Minimal WebSocket relay server.
@@ -40,14 +40,15 @@ import shared.MapObjects;
  * spot and tells all clients. When a client touches one it asks to pick it up;
  * the first request wins and the server tells everyone to remove it.
  */
-public class GameServer extends WebSocketServer {
+public class GameServer extends WebSocketServer implements Subject {
     private static final int ARTIFACT_SPAWN_SECONDS = 10;
     private static final int MAX_ARTIFACTS = 10;
     private static final int MAP_WIDTH = 800;
     private static final int MAP_HEIGHT = 600;
     private static final int SPAWN_ATTEMPTS = 100;
 
-    private final Set<WebSocket> clients = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Set<IObserver> observers = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Map<WebSocket, SocketObserver> clients = new ConcurrentHashMap<>();
     private final Map<WebSocket, String> playerMessages = new ConcurrentHashMap<>();
     private final Map<String, WebSocket> playerConnections = new ConcurrentHashMap<>();
     private static final Pattern ID_PATTERN = Pattern.compile("\\\"id\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
@@ -70,25 +71,18 @@ public class GameServer extends WebSocketServer {
 
     @Override
     public void onOpen(WebSocket conn, ClientHandshake handshake) {
-        attach(conn);
-        for (String message : playerMessages.values()) {
-            conn.send(message);
-        }
-        for (Artifact artifact : artifacts.values()) {
-            conn.send(spawnMessage(artifact));
-        }
         System.out.println("[server] client connected: " + conn.getRemoteSocketAddress());
     }
 
     @Override
     public void onClose(WebSocket conn, int code, String reason, boolean remote) {
-        detach(conn);
-        String playerId = extractId(playerMessages.remove(conn));
-        if (playerId != null) {
-            playerConnections.remove(playerId, conn);
+        SocketObserver client = clients.remove(conn);
+        if (client != null) {
+            detach(client);
         }
-        if (playerId != null) {
-            notify(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId), conn);
+        String playerId = extractId(playerMessages.remove(conn));
+        if (playerId != null && playerConnections.remove(playerId, conn)) {
+            notifyAllExcept(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId), client);
         }
         if (clients.isEmpty()) {
             artifacts.clear();
@@ -98,8 +92,26 @@ public class GameServer extends WebSocketServer {
 
     @Override
     public void onMessage(WebSocket conn, String message) {
+        SocketObserver client = clients.get(conn);
+        if (client == null) {
+            receiveFromClient(new SocketObserver(conn), message);
+            return;
+        }
+        receiveFromClient(client, message);
+    }
+
+    @Override
+    public void receiveFromClient(IObserver observer, String message) {
+        if (!(observer instanceof SocketObserver client)) {
+            return;
+        }
+        WebSocket conn = client.getConnection();
         if (message.contains("\"type\":\"artifactPickup\"")) {
             handleArtifactPickup(message);
+            return;
+        }
+        if (message.contains("\"type\":\"disconnect\"")) {
+            disconnect(client);
             return;
         }
         if (message.contains("\"type\":\"join\"")) {
@@ -107,44 +119,110 @@ public class GameServer extends WebSocketServer {
             if (playerId == null) {
                 return;
             }
-            WebSocket existingConnection = playerConnections.putIfAbsent(playerId, conn);
-            if (existingConnection != null && existingConnection != conn) {
-                conn.send("{\"type\":\"usernameTaken\"}");
-                System.out.println("[server] rejected duplicate username: " + playerId);
-                return;
+            synchronized (this) {
+                WebSocket existingConnection = playerConnections.putIfAbsent(playerId, conn);
+                if (existingConnection != null && existingConnection != conn) {
+                    conn.send("{\"type\":\"usernameTaken\"}");
+                    System.out.println("[server] rejected duplicate username: " + playerId);
+                    return;
+                }
+                if (playerMessages.putIfAbsent(conn, message) != null) {
+                    return;
+                }
+                clients.putIfAbsent(conn, client);
+                attach(client);
+                for (Map.Entry<WebSocket, String> entry : playerMessages.entrySet()) {
+                    if (entry.getKey() != conn) {
+                        client.update(entry.getValue());
+                    }
+                }
+                for (Artifact artifact : artifacts.values()) {
+                    client.update(spawnMessage(artifact));
+                }
+                client.update("{\"type\":\"connectionSuccess\"}");
+                notifyAllExcept(String.format("{\"type\":\"join\",\"id\":\"%s\"}", playerId), client);
             }
-            if (playerMessages.putIfAbsent(conn, message) != null) {
-                return;
-            }
+            return;
         } else if (message.contains("\"type\":\"team\"")
                 || message.contains("\"type\":\"position\"")) {
+            if (!clients.containsKey(conn)) {
+                return;
+            }
             playerMessages.put(conn, message);
+            notifyAllExcept(message, client);
+            return;
         }
-        notify(message, conn);
     }
 
-    private void attach(WebSocket client) {
-        clients.add(client);
+    @Override
+    public void attach(IObserver observer) {
+        observers.add(observer);
     }
 
-    private void detach(WebSocket client) {
-        clients.remove(client);
+    @Override
+    public void detach(IObserver observer) {
+        observers.remove(observer);
     }
 
-    private void notify(String message, WebSocket sender) {
-        for (WebSocket client : clients) {
-            if (client != sender && client.isOpen()) {
-                client.send(message);
+    @Override
+    public void notifyAll(String message) {
+        for (IObserver observer : observers) {
+            observer.update(message);
+        }
+    }
+
+    private void notifyAllExcept(String message, IObserver excluded) {
+        for (IObserver observer : observers) {
+            if (observer != excluded) {
+                observer.update(message);
             }
         }
     }
 
     private void broadcastToAll(String message) {
-        notify(message, null);
+        notifyAll(message);
+    }
+
+    private void disconnect(SocketObserver client) {
+        WebSocket connection = client.getConnection();
+        String playerId = extractId(playerMessages.get(connection));
+        if (playerId == null || !playerConnections.remove(playerId, connection)) {
+            return;
+        }
+        playerMessages.remove(connection);
+        clients.remove(connection);
+        detach(client);
+        if (connection.isOpen()) {
+            client.update("{\"type\":\"disconnectionSuccess\"}");
+        }
+        notifyAll(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId));
+        if (clients.isEmpty()) {
+            artifacts.clear();
+        }
+        connection.close();
+    }
+
+    private static final class SocketObserver implements IObserver {
+        private final WebSocket connection;
+
+        private SocketObserver(WebSocket connection) {
+            this.connection = connection;
+        }
+
+        private WebSocket getConnection() {
+            return connection;
+        }
+
+        @Override
+        public void update(String message) {
+            if (connection.isOpen()) {
+                connection.send(message);
+            }
+        }
     }
 
     private void spawnArtifact() {
-        if (clients.isEmpty() || artifacts.size() >= MAX_ARTIFACTS) {
+        if (observers.isEmpty() || artifacts.size() >= MAX_ARTIFACTS) {
             return;
         }
         Rectangle spot = findFreeSpot();
