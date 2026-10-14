@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
@@ -27,14 +28,16 @@ import shared.Artifact;
 import shared.Base;
 import shared.MapObjects;
 import shared.RespawnBeacon;
+import shared.Tank;
 import shared.Wall;
 
 public final class VisualGraphics extends JFrame {
-    private static final int DOT_RADIUS = 12;
     private static final Color BLUE = new Color(55, 125, 235);
     private static final Color DARK_BLUE = new Color(20, 70, 160);
+    private static final Color LIGHT_BLUE = new Color(130, 180, 255);
     private static final Color RED = new Color(235, 75, 75);
     private static final Color DARK_RED = new Color(160, 25, 25);
+    private static final Color LIGHT_RED = new Color(255, 130, 130);
 
     private final Session session;
     private final shared.Map map = new shared.Map();
@@ -65,6 +68,13 @@ public final class VisualGraphics extends JFrame {
             @Override
             public void keyPressed(KeyEvent event) {
                 pressedKeys.add(event.getKeyCode());
+                if (event.getKeyCode() == KeyEvent.VK_1) {
+                    session.changeTank("light");
+                } else if (event.getKeyCode() == KeyEvent.VK_2) {
+                    session.changeTank("medium");
+                } else if (event.getKeyCode() == KeyEvent.VK_3) {
+                    session.changeTank("heavy");
+                }
             }
 
             @Override
@@ -182,12 +192,20 @@ public final class VisualGraphics extends JFrame {
         }
     }
 
-    private Color teamColor(String team, boolean isLocalPlayer) {
+    private Color tankColor(String team, String tankType, boolean isLocalPlayer) {
         if ("blue".equals(team)) {
-            return isLocalPlayer ? DARK_BLUE : BLUE;
+            return switch (tankType) {
+                case "light" -> LIGHT_BLUE;
+                case "heavy" -> DARK_BLUE;
+                default -> BLUE;
+            };
         }
         if ("red".equals(team)) {
-            return isLocalPlayer ? DARK_RED : RED;
+            return switch (tankType) {
+                case "light" -> LIGHT_RED;
+                case "heavy" -> DARK_RED;
+                default -> RED;
+            };
         }
         return Color.GRAY;
     }
@@ -207,20 +225,42 @@ public final class VisualGraphics extends JFrame {
             drawMap(graphics2D);
             drawArtifacts(graphics2D);
 
-            int myX = session.getMyX();
-            int myY = session.getMyY();
-            graphics2D.setColor(teamColor(session.getTeam(), true));
-            graphics2D.fillOval(myX, myY, DOT_RADIUS * 2, DOT_RADIUS * 2);
-            graphics2D.setColor(Color.BLACK);
-            graphics2D.drawString(session.getPlayerId() + " (you)", myX - 10, myY - 6);
+            Tank myTank = session.getCurrentTank();
+            drawTank(graphics2D, session.getMyX(), session.getMyY(),
+                    session.getTeam(), myTank, session.getPlayerId() + " (you)", true);
 
             for (Map.Entry<String, Session.PlayerState> entry : session.getOtherPlayers().entrySet()) {
                 Session.PlayerState player = entry.getValue();
-                graphics2D.setColor(teamColor(player.team(), false));
-                graphics2D.fillOval(player.x(), player.y(), DOT_RADIUS * 2, DOT_RADIUS * 2);
-                graphics2D.setColor(Color.BLACK);
-                graphics2D.drawString(entry.getKey(), player.x() - 10, player.y() - 6);
+                Tank remoteTank = session.getTankFactory().createTank(player.tankType());
+                drawTank(graphics2D, player.x(), player.y(), player.team(),
+                        remoteTank, entry.getKey(), false);
             }
+
+            graphics2D.setColor(Color.BLACK);
+            graphics2D.drawString("Tank: " + myTank.getType().toUpperCase(), 15, 20);
+            graphics2D.drawString("HP: " + myTank.getMaxHealth(), 15, 42);
+            graphics2D.drawString("Speed: " + myTank.getMovementSpeed(), 15, 64);
+            graphics2D.drawString("1: Light   2: Medium   3: Heavy", 15, 86);
+        }
+
+        private void drawTank(Graphics2D graphics2D, int x, int y, String team,
+                              Tank tank, String label, boolean local) {
+            int size = tank.getSize();
+            graphics2D.setColor(tankColor(team, tank.getType(), local));
+            graphics2D.fillRect(x, y, size, size);
+            graphics2D.setColor(Color.BLACK);
+            graphics2D.drawRect(x, y, size, size);
+            Font oldFont = graphics2D.getFont();
+            Font labelFont = oldFont.deriveFont(Font.PLAIN, 12f);
+            graphics2D.setFont(labelFont);
+            FontMetrics metrics = graphics2D.getFontMetrics();
+            int labelX = x + (size - metrics.stringWidth(label)) / 2;
+            graphics2D.setColor(Color.BLACK);
+            graphics2D.drawString(label, labelX, y - 22);
+            String tankName = tank.getType().toUpperCase();
+            int typeX = x + (size - metrics.stringWidth(tankName)) / 2;
+            graphics2D.drawString(tankName, typeX, y - 8);
+            graphics2D.setFont(oldFont);
         }
 
         private void drawArtifacts(Graphics2D graphics2D) {
@@ -240,13 +280,20 @@ public final class VisualGraphics extends JFrame {
                 if (object instanceof Wall) {
                     graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
                 } else if (object instanceof RespawnBeacon) {
-                    graphics2D.fillOval(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
                     graphics2D.setColor(Color.WHITE);
-                    graphics2D.drawOval(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                    graphics2D.drawRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                    graphics2D.drawString("B", object.getX() + object.getWidth() / 2 - 4,
+                            object.getY() + object.getHeight() / 2 + 5);
                 } else if (object instanceof Base base) {
                     graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
                     graphics2D.setColor(Color.WHITE);
-                    graphics2D.drawString(base.getTeam() == null ? "-" : base.getTeam(), object.getX() + 16, object.getY() + 30);
+                    graphics2D.drawRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                    String baseName = base.getTeam() == null ? "-" : base.getTeam();
+                    FontMetrics metrics = graphics2D.getFontMetrics();
+                    int textX = object.getX() + (object.getWidth() - metrics.stringWidth(baseName)) / 2;
+                    int textY = object.getY() + (object.getHeight() + metrics.getAscent()) / 2 - 2;
+                    graphics2D.drawString(baseName, textX, textY);
                 }
             }
         }

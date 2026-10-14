@@ -17,6 +17,9 @@ import org.java_websocket.handshake.ServerHandshake;
 import shared.Artifact;
 import shared.ArtifactFactory;
 import shared.DefaultArtifactFactory;
+import shared.DefaultTankAbstractFactory;
+import shared.Tank;
+import shared.TankAbstractFactory;
 import shared.MapObjects;
 import shared.RespawnBeacon;
 import shared.Wall;
@@ -24,8 +27,6 @@ import shared.Wall;
 public final class Session {
     public static final int PANEL_W = 800;
     public static final int PANEL_H = 600;
-    private static final int DOT_RADIUS = 12;
-    private static final int MOVE_STEP = 1;
 
         private static final Pattern ID_PATTERN = Pattern.compile("\\\"id\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
         private static final Pattern TEAM_PATTERN = Pattern.compile("\\\"team\\\"\\s*:\\s*\\\"(blue|red)\\\"");
@@ -33,11 +34,14 @@ public final class Session {
             "\\\"x\\\"\\s*:\\s*(-?\\d+)\\s*,\\s*\\\"y\\\"\\s*:\\s*(-?\\d+)");
         private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
         private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
 
     private final static Session instance = new Session();
 
     private final shared.Map map = new shared.Map();
     private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
+    private final TankAbstractFactory tankFactory = new DefaultTankAbstractFactory();
+    private volatile Tank currentTank = tankFactory.createMediumTank();
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
@@ -76,6 +80,25 @@ public final class Session {
 
     public String getTeam() {
         return team;
+    }
+
+    public Tank getCurrentTank() {
+        return currentTank;
+    }
+
+    public TankAbstractFactory getTankFactory() {
+        return tankFactory;
+    }
+
+    public void changeTank(String tankType) {
+        try {
+            currentTank = tankFactory.createTank(tankType);
+        } catch (IllegalArgumentException exception) {
+            return;
+        }
+        sendPosition();
+        checkArtifactPickup();
+        updateListener.run();
     }
 
     public boolean isUsernameTaken() {
@@ -135,13 +158,15 @@ public final class Session {
             return;
         }
 
-        int nextX = clamp(myX + horizontalDirection * MOVE_STEP, 0, PANEL_W - DOT_RADIUS * 2);
-        int nextY = clamp(myY + verticalDirection * MOVE_STEP, 0, PANEL_H - DOT_RADIUS * 2);
+        int size = currentTank.getSize();
+        int step = currentTank.getMovementSpeed();
+        int nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
+        int nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
 
-        if (!collidesWithWall(nextX, myY)) {
+        if (!collidesWithWall(nextX, myY, size)) {
             myX = nextX;
         }
-        if (!collidesWithWall(myX, nextY)) {
+        if (!collidesWithWall(myX, nextY, size)) {
             myY = nextY;
         }
         sendPosition();
@@ -153,7 +178,7 @@ public final class Session {
         if (team == null) {
             return;
         }
-        Rectangle playerBounds = new Rectangle(myX, myY, DOT_RADIUS * 2, DOT_RADIUS * 2);
+        Rectangle playerBounds = new Rectangle(myX, myY, currentTank.getSize(), currentTank.getSize());
         for (Artifact artifact : artifacts.values()) {
             Rectangle artifactBounds = new Rectangle(
                     artifact.getX(), artifact.getY(), artifact.getWidth(), artifact.getHeight());
@@ -164,8 +189,8 @@ public final class Session {
         }
     }
 
-    private boolean collidesWithWall(int x, int y) {
-        Rectangle playerBounds = new Rectangle(x, y, DOT_RADIUS * 2, DOT_RADIUS * 2);
+    private boolean collidesWithWall(int x, int y, int size) {
+        Rectangle playerBounds = new Rectangle(x, y, size, size);
         for (MapObjects object : map.getObjects()) {
             if (object instanceof Wall wall) {
                 Rectangle wallBounds = new Rectangle(
@@ -220,8 +245,8 @@ public final class Session {
     }
 
     private void sendPosition() {
-        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\"}",
-                playerId, myX, myY, team));
+        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\"}",
+                playerId, myX, myY, team == null ? "" : team, currentTank.getType()));
     }
 
     private void sendTeamSelection() {
@@ -260,11 +285,16 @@ public final class Session {
             PlayerState previous = otherPlayers.get(id);
             Matcher teamMatcher = TEAM_PATTERN.matcher(message);
             Matcher positionMatcher = POSITION_PATTERN.matcher(message);
+            Matcher tankMatcher = TANK_PATTERN.matcher(message);
             String remoteTeam = teamMatcher.find() ? teamMatcher.group(1) : previous == null ? null : previous.team();
             boolean hasPosition = positionMatcher.find();
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
             int remoteY = hasPosition ? Integer.parseInt(positionMatcher.group(2)) : previous == null ? 100 : previous.y();
-            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam));
+            String remoteTank = tankMatcher.find() ? tankMatcher.group(1) : previous == null ? "medium" : previous.tankType();
+            if (!"light".equals(remoteTank) && !"medium".equals(remoteTank) && !"heavy".equals(remoteTank)) {
+                remoteTank = "medium";
+            }
+            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
             }
@@ -304,6 +334,6 @@ public final class Session {
         return Math.max(min, Math.min(max, value));
     }
 
-    public record PlayerState(int x, int y, String team) {
+    public record PlayerState(int x, int y, String team, String tankType) {
     }
 }
