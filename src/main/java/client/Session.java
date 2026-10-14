@@ -24,7 +24,7 @@ import shared.MapObjects;
 import shared.RespawnBeacon;
 import shared.Wall;
 
-public final class Session {
+public final class Session implements shared.IObserver {
     public static final int PANEL_W = 800;
     public static final int PANEL_H = 600;
 
@@ -264,6 +264,7 @@ public final class Session {
             handleArtifactSpawn(message);
             return;
         }
+
         if (message.contains("\"type\":\"artifactRemove\"")) {
             handleArtifactRemove(message);
             return;
@@ -300,6 +301,11 @@ public final class Session {
             }
         }
         updateListener.run();
+    }
+
+    @Override
+    public void update(String message) {
+        handleIncoming(message);
     }
 
     private void handleArtifactSpawn(String message) {
