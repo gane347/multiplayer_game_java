@@ -48,7 +48,6 @@ public class GameServer extends WebSocketServer implements Subject {
     private static final int SPAWN_ATTEMPTS = 100;
 
     private final Set<IObserver> observers = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Map<WebSocket, SocketObserver> clients = new ConcurrentHashMap<>();
     private final Map<WebSocket, String> playerMessages = new ConcurrentHashMap<>();
     private final Map<String, WebSocket> playerConnections = new ConcurrentHashMap<>();
     private static final Pattern ID_PATTERN = Pattern.compile("\\\"id\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
@@ -76,7 +75,7 @@ public class GameServer extends WebSocketServer implements Subject {
 
     @Override
     public void onClose(WebSocket conn, int code, String reason, boolean remote) {
-        SocketObserver client = clients.remove(conn);
+        SocketObserver client = findObserver(conn);
         if (client != null) {
             detach(client);
         }
@@ -84,7 +83,7 @@ public class GameServer extends WebSocketServer implements Subject {
         if (playerId != null && playerConnections.remove(playerId, conn)) {
             notifyAllExcept(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId), client);
         }
-        if (clients.isEmpty()) {
+        if (observers.isEmpty()) {
             artifacts.clear();
         }
         System.out.println("[server] client disconnected: " + conn.getRemoteSocketAddress());
@@ -92,7 +91,7 @@ public class GameServer extends WebSocketServer implements Subject {
 
     @Override
     public void onMessage(WebSocket conn, String message) {
-        SocketObserver client = clients.get(conn);
+        SocketObserver client = findObserver(conn);
         if (client == null) {
             receiveFromClient(new SocketObserver(conn), message);
             return;
@@ -129,7 +128,6 @@ public class GameServer extends WebSocketServer implements Subject {
                 if (playerMessages.putIfAbsent(conn, message) != null) {
                     return;
                 }
-                clients.putIfAbsent(conn, client);
                 attach(client);
                 for (Map.Entry<WebSocket, String> entry : playerMessages.entrySet()) {
                     if (entry.getKey() != conn) {
@@ -143,9 +141,9 @@ public class GameServer extends WebSocketServer implements Subject {
                 notifyAllExcept(String.format("{\"type\":\"join\",\"id\":\"%s\"}", playerId), client);
             }
             return;
-        } else if (message.contains("\"type\":\"team\"")
+        } if (message.contains("\"type\":\"team\"")
                 || message.contains("\"type\":\"position\"")) {
-            if (!clients.containsKey(conn)) {
+            if (!observers.contains(client)) {
                 return;
             }
             playerMessages.put(conn, message);
@@ -186,16 +184,25 @@ public class GameServer extends WebSocketServer implements Subject {
             return;
         }
         playerMessages.remove(connection);
-        clients.remove(connection);
         detach(client);
         if (connection.isOpen()) {
             client.update("{\"type\":\"disconnectionSuccess\"}");
         }
         notifyAll(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId));
-        if (clients.isEmpty()) {
+        if (observers.isEmpty()) {
             artifacts.clear();
         }
         connection.close();
+    }
+
+    private SocketObserver findObserver(WebSocket connection) {
+        for (IObserver observer : observers) {
+            if (observer instanceof SocketObserver socketObserver
+                    && socketObserver.getConnection() == connection) {
+                return socketObserver;
+            }
+        }
+        return null;
     }
 
     private static final class SocketObserver implements IObserver {
