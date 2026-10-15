@@ -1,6 +1,6 @@
 package shared;
 
 public final class LightTank extends Tank {
-    public LightTank() { super(70, 3, 20); }
+    LightTank() { }
     @Override public String getType() { return "light"; }
 }
