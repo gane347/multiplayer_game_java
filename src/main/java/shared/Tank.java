@@ -3,20 +3,42 @@ package shared;
 import java.awt.Color;
 
 public abstract class Tank {
-    private final int maxHealth;
-    private final int movementSpeed;
-    private final int size;
+    private String hull;
+    private int maxHealth;
+    private int size;
+    private String tracks;
+    private int movementSpeed;
+    private String cannon;
 
-    protected Tank(int maxHealth, int movementSpeed, int size) {
-        this.maxHealth = maxHealth;
-        this.movementSpeed = movementSpeed;
-        this.size = size;
+    protected Tank() {
     }
 
     public int getMaxHealth() { return maxHealth; }
     public int getMovementSpeed() { return movementSpeed; }
     public int getSize() { return size; }
+    public String getHull() { return hull; }
+    public String getTracks() { return tracks; }
+    public String getCannon() { return cannon; }
     public abstract String getType();
+
+    void setBody(String hull, int maxHealth, int size) {
+        this.hull = hull;
+        this.maxHealth = maxHealth;
+        this.size = size;
+    }
+
+    void setTracks(String tracks, int movementSpeed) {
+        this.tracks = tracks;
+        this.movementSpeed = movementSpeed;
+    }
+
+    void setCannon(String cannon) {
+        this.cannon = cannon;
+    }
+
+    boolean isComplete() {
+        return hull != null && tracks != null && cannon != null;
+    }
 
     public Color getColor(String team) {
         boolean blue = "blue".equals(team);

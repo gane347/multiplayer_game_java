@@ -10,7 +10,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,9 +42,7 @@ import shared.IObserver;
 public class GameServer extends WebSocketServer implements Subject {
     private static final int ARTIFACT_SPAWN_SECONDS = 10;
     private static final int MAX_ARTIFACTS = 10;
-    private static final int MAP_WIDTH = 800;
-    private static final int MAP_HEIGHT = 600;
-    private static final int SPAWN_ATTEMPTS = 100;
+    private static final int SPAWN_ATTEMPTS = 10;
 
     private final Set<IObserver> observers = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Map<WebSocket, String> playerMessages = new ConcurrentHashMap<>();
@@ -54,9 +51,7 @@ public class GameServer extends WebSocketServer implements Subject {
     private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
 
     private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
-    private final shared.Map map = new shared.Map();
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
-    private final AtomicInteger nextArtifactNumber = new AtomicInteger(1);
     private final Random random = new Random();
     private final ScheduledExecutorService artifactSpawner = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "artifact-spawner");
@@ -228,46 +223,28 @@ public class GameServer extends WebSocketServer implements Subject {
         if (observers.isEmpty() || artifacts.size() >= MAX_ARTIFACTS) {
             return;
         }
-        Rectangle spot = findFreeSpot();
-        if (spot == null) {
-            return;
-        }
         List<String> types = artifactFactory.getArtifactTypes();
         String type = types.get(random.nextInt(types.size()));
-        String id = "a" + nextArtifactNumber.getAndIncrement();
 
-        Artifact artifact = artifactFactory.createArtifact(type, id, spot.x, spot.y);
-        artifacts.put(id, artifact);
-        notifyAll(spawnMessage(artifact));
-        System.out.println("[server] spawned " + type + " " + id + " at " + spot.x + "," + spot.y);
-    }
-
-    private Rectangle findFreeSpot() {
         for (int attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
-            Rectangle candidate = new Rectangle(
-                    random.nextInt(MAP_WIDTH - Artifact.SIZE),
-                    random.nextInt(MAP_HEIGHT - Artifact.SIZE),
-                    Artifact.SIZE,
-                    Artifact.SIZE);
-            if (isFree(candidate)) {
-                return candidate;
+            Artifact artifact = artifactFactory.createArtifact(type);
+            if (!overlapsAnotherArtifact(artifact)) {
+                artifacts.put(artifact.getId(), artifact);
+                notifyAll(spawnMessage(artifact));
+                System.out.println("[server] spawned " + type + " " + artifact.getId()
+                        + " at " + artifact.getX() + "," + artifact.getY());
+                return;
             }
         }
-        return null;
     }
 
-    private boolean isFree(Rectangle candidate) {
-        for (MapObjects object : map.getObjects()) {
-            if (candidate.intersects(bounds(object))) {
-                return false;
-            }
-        }
+    private boolean overlapsAnotherArtifact(Artifact candidate) {
         for (Artifact artifact : artifacts.values()) {
-            if (candidate.intersects(bounds(artifact))) {
-                return false;
+            if (bounds(candidate).intersects(bounds(artifact))) {
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     private Rectangle bounds(MapObjects object) {

@@ -1,0 +1,26 @@
+package shared;
+
+public final class LightTankBuilder extends TankBuilder {
+    @Override
+    protected Tank createEmptyTank() {
+        return new LightTank();
+    }
+
+    @Override
+    public TankBuilder assembleBody() {
+        current().setBody("Light hull", 70, 20);
+        return this;
+    }
+
+    @Override
+    public TankBuilder addParts() {
+        current().setTracks("Fast tracks", 3);
+        return this;
+    }
+
+    @Override
+    public TankBuilder addWeapons() {
+        current().setCannon("50mm cannon");
+        return this;
+    }
+}

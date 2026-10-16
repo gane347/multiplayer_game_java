@@ -11,15 +11,21 @@ import java.awt.GridLayout;
 import java.awt.RenderingHints;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import javax.swing.BorderFactory;
+import javax.swing.ButtonGroup;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -48,6 +54,8 @@ public final class VisualGraphics extends JFrame {
     private final JPanel waitingPanel = new JPanel(new BorderLayout(12, 12));
     private final JButton blueButton = new JButton("Join Blue");
     private final JButton redButton = new JButton("Join Red");
+    private final Map<String, JToggleButton> tankButtons = new LinkedHashMap<>();
+    private final JToggleButton readyButton = new JToggleButton("Ready");
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
     private boolean gameStarted;
 
@@ -103,8 +111,7 @@ public final class VisualGraphics extends JFrame {
             public void onUsernameTaken() {
                 SwingUtilities.invokeLater(() -> {
                     statusLabel.setText("Username taken. Restart with a different username.");
-                    blueButton.setEnabled(false);
-                    redButton.setEnabled(false);
+                    setLobbyButtonsEnabled(false);
                 });
             }
 
@@ -122,7 +129,7 @@ public final class VisualGraphics extends JFrame {
         });
 
         Timer movementTimer = new Timer(16, event -> {
-            if (session.isReadyToStart()) {
+            if (gameStarted) {
                 session.move(
                         pressedKeys.contains(KeyEvent.VK_UP) || pressedKeys.contains(KeyEvent.VK_W),
                         pressedKeys.contains(KeyEvent.VK_DOWN) || pressedKeys.contains(KeyEvent.VK_S),
@@ -138,21 +145,109 @@ public final class VisualGraphics extends JFrame {
     }
 
     private void createWaitingPanel() {
+        waitingPanel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
         JLabel titleLabel = new JLabel("Waiting room", SwingConstants.CENTER);
         titleLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 28));
         waitingPanel.add(titleLabel, BorderLayout.NORTH);
         waitingPanel.add(statusLabel, BorderLayout.CENTER);
 
-        JPanel teamButtons = new JPanel(new GridLayout(1, 2, 12, 12));
         blueButton.setBackground(BLUE);
         blueButton.setForeground(Color.WHITE);
         redButton.setBackground(RED);
         redButton.setForeground(Color.WHITE);
         blueButton.addActionListener(event -> session.chooseTeam("blue"));
         redButton.addActionListener(event -> session.chooseTeam("red"));
-        teamButtons.add(blueButton);
-        teamButtons.add(redButton);
-        waitingPanel.add(teamButtons, BorderLayout.SOUTH);
+
+        ButtonGroup tankGroup = new ButtonGroup();
+        for (String type : session.getTankFactory().getTankTypes()) {
+            Tank tank = session.getTankFactory().createTank(type);
+            JToggleButton button = new JToggleButton(String.format(
+                    "<html><center><b>%s</b><br>HP %d &nbsp; Speed %d<br>%s</center></html>",
+                    capitalize(type), tank.getMaxHealth(), tank.getMovementSpeed(), tank.getCannon()));
+            button.addActionListener(event -> {
+                if (!session.isReady()) {
+                    session.changeTank(type);
+                }
+            });
+            tankGroup.add(button);
+            tankButtons.put(type, button);
+        }
+
+        readyButton.setFont(readyButton.getFont().deriveFont(Font.BOLD, 16f));
+        readyButton.addActionListener(event -> session.setReady(readyButton.isSelected()));
+
+        JPanel choices = new JPanel(new GridLayout(3, 1, 10, 10));
+        choices.add(lobbyRow("Team", List.of(blueButton, redButton)));
+        choices.add(lobbyRow("Tank", List.copyOf(tankButtons.values())));
+        choices.add(lobbyRow("", List.of(readyButton)));
+        choices.setPreferredSize(new Dimension(Session.PANEL_W - 40, 230));
+        waitingPanel.add(choices, BorderLayout.SOUTH);
+    }
+
+    private JPanel lobbyRow(String title, List<? extends JComponent> buttons) {
+        JPanel row = new JPanel(new BorderLayout(10, 0));
+        JLabel label = new JLabel(title);
+        label.setPreferredSize(new Dimension(50, 0));
+        row.add(label, BorderLayout.WEST);
+        JPanel buttonPanel = new JPanel(new GridLayout(1, buttons.size(), 10, 0));
+        buttons.forEach(buttonPanel::add);
+        row.add(buttonPanel, BorderLayout.CENTER);
+        return row;
+    }
+
+    private void setLobbyButtonsEnabled(boolean enabled) {
+        blueButton.setEnabled(enabled);
+        redButton.setEnabled(enabled);
+        tankButtons.values().forEach(button -> button.setEnabled(enabled));
+        readyButton.setEnabled(enabled);
+    }
+
+    private void refreshLobby() {
+        boolean ready = session.isReady();
+        String team = session.getTeam();
+        Tank tank = session.getCurrentTank();
+
+        blueButton.setEnabled(!ready || "blue".equals(team));
+        redButton.setEnabled(!ready || "red".equals(team));
+        blueButton.setText("blue".equals(team) ? "Blue (your team)" : "Join Blue");
+        redButton.setText("red".equals(team) ? "Red (your team)" : "Join Red");
+        tankButtons.forEach((type, button) -> {
+            boolean selected = type.equals(tank.getType());
+            button.setSelected(selected);
+            button.setEnabled(!ready || selected);
+        });
+        readyButton.setEnabled(team != null);
+        readyButton.setSelected(ready);
+        readyButton.setText(ready ? "Ready! (click to cancel)" : "Ready");
+
+        String choice = team == null
+                ? "Choose a team and a tank, then press Ready."
+                : String.format("Team: %s &nbsp;|&nbsp; Tank: %s (%s, %s, %s)",
+                        capitalize(team), capitalize(tank.getType()),
+                        tank.getHull(), tank.getTracks(), tank.getCannon());
+        statusLabel.setText("<html><center>" + choice + "<br><br>" + playersStatus() + "</center></html>");
+    }
+
+    private String playersStatus() {
+        Map<String, Session.PlayerState> others = session.getOtherPlayers();
+        if (others.isEmpty()) {
+            return "Waiting for another player to join...";
+        }
+        List<String> notReady = others.entrySet().stream()
+                .filter(entry -> !entry.getValue().ready())
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
+        int readyCount = (others.size() - notReady.size()) + (session.isReady() ? 1 : 0);
+        String summary = "Players ready: " + readyCount + " / " + (others.size() + 1);
+        if (!session.isReady()) {
+            return summary;
+        }
+        return notReady.isEmpty() ? summary : summary + "<br>Waiting for: " + String.join(", ", notReady);
+    }
+
+    private static String capitalize(String text) {
+        return text.substring(0, 1).toUpperCase() + text.substring(1);
     }
 
     private void scheduleRefresh() {
@@ -167,8 +262,7 @@ public final class VisualGraphics extends JFrame {
     private void refreshView() {
         if (session.isUsernameTaken()) {
             statusLabel.setText("Username taken. Restart with a different username.");
-            blueButton.setEnabled(false);
-            redButton.setEnabled(false);
+            setLobbyButtonsEnabled(false);
             return;
         }
         boolean ready = session.isReadyToStart();
@@ -176,14 +270,8 @@ public final class VisualGraphics extends JFrame {
             remove(waitingPanel);
             add(panel, BorderLayout.CENTER);
             gameStarted = true;
-        } else {
-            if (!ready) {
-                statusLabel.setText(session.getTeam() == null
-                        ? "Choose a team to join the match"
-                        : "Team selected: " + session.getTeam() + ". Waiting for the other players...");
-                blueButton.setEnabled(session.getTeam() == null);
-                redButton.setEnabled(session.getTeam() == null);
-            }
+        } else if (!gameStarted) {
+            refreshLobby();
         }
         revalidate();
         repaint();
@@ -231,6 +319,9 @@ public final class VisualGraphics extends JFrame {
 
             for (Map.Entry<String, Session.PlayerState> entry : session.getOtherPlayers().entrySet()) {
                 Session.PlayerState player = entry.getValue();
+                if (!player.ready()) {
+                    continue;
+                }
                 Tank remoteTank = session.getTankFactory().createTank(player.tankType());
                 drawTank(graphics2D, player.x(), player.y(), player.team(),
                         remoteTank, entry.getKey(), false);

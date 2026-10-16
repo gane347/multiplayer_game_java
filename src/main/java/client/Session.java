@@ -16,10 +16,10 @@ import org.java_websocket.handshake.ServerHandshake;
 
 import shared.Artifact;
 import shared.ArtifactFactory;
-import shared.DefaultArtifactFactory;
-import shared.DefaultTankAbstractFactory;
+import shared.DefaultMapObjectAbstractFactory;
+import shared.MapObjectAbstractFactory;
 import shared.Tank;
-import shared.TankAbstractFactory;
+import shared.TankFactory;
 import shared.MapObjects;
 import shared.RespawnBeacon;
 import shared.Wall;
@@ -35,13 +35,16 @@ public final class Session implements shared.IObserver {
         private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
         private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
 
     private final static Session instance = new Session();
 
     private final shared.Map map = new shared.Map();
-    private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
-    private final TankAbstractFactory tankFactory = new DefaultTankAbstractFactory();
-    private volatile Tank currentTank = tankFactory.createMediumTank();
+    private final MapObjectAbstractFactory factories = new DefaultMapObjectAbstractFactory();
+    private final ArtifactFactory artifactFactory = factories.createArtifactFactory();
+    private final TankFactory tankFactory = factories.createTankFactory();
+    private volatile Tank currentTank = tankFactory.createTank("medium");
+    private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
@@ -86,8 +89,21 @@ public final class Session implements shared.IObserver {
         return currentTank;
     }
 
-    public TankAbstractFactory getTankFactory() {
+    public TankFactory getTankFactory() {
         return tankFactory;
+    }
+
+    public boolean isReady() {
+        return ready;
+    }
+
+    public void setReady(boolean isReady) {
+        if (isReady && team == null) {
+            return;
+        }
+        ready = isReady;
+        sendPosition();
+        updateListener.run();
     }
 
     public void changeTank(String tankType) {
@@ -120,10 +136,10 @@ public final class Session implements shared.IObserver {
     }
 
     public boolean isReadyToStart() {
-        if (team == null || otherPlayers.isEmpty()) {
+        if (!ready || otherPlayers.isEmpty()) {
             return false;
         }
-        return otherPlayers.values().stream().allMatch(player -> player.team() != null);
+        return otherPlayers.values().stream().allMatch(PlayerState::ready);
     }
 
     public Map<String, PlayerState> getOtherPlayers() {
@@ -135,7 +151,7 @@ public final class Session implements shared.IObserver {
     }
 
     public void chooseTeam(String selectedTeam) {
-        if (!"blue".equals(selectedTeam) && !"red".equals(selectedTeam)) {
+        if (ready || (!"blue".equals(selectedTeam) && !"red".equals(selectedTeam))) {
             return;
         }
         team = selectedTeam;
@@ -245,8 +261,8 @@ public final class Session implements shared.IObserver {
     }
 
     private void sendPosition() {
-        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\"}",
-                playerId, myX, myY, team == null ? "" : team, currentTank.getType()));
+        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"ready\":%b}",
+                playerId, myX, myY, team == null ? "" : team, currentTank.getType(), ready));
     }
 
     private void sendTeamSelection() {
@@ -287,15 +303,19 @@ public final class Session implements shared.IObserver {
             Matcher teamMatcher = TEAM_PATTERN.matcher(message);
             Matcher positionMatcher = POSITION_PATTERN.matcher(message);
             Matcher tankMatcher = TANK_PATTERN.matcher(message);
+            Matcher readyMatcher = READY_PATTERN.matcher(message);
             String remoteTeam = teamMatcher.find() ? teamMatcher.group(1) : previous == null ? null : previous.team();
             boolean hasPosition = positionMatcher.find();
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
             int remoteY = hasPosition ? Integer.parseInt(positionMatcher.group(2)) : previous == null ? 100 : previous.y();
             String remoteTank = tankMatcher.find() ? tankMatcher.group(1) : previous == null ? "medium" : previous.tankType();
-            if (!"light".equals(remoteTank) && !"medium".equals(remoteTank) && !"heavy".equals(remoteTank)) {
+            if (!tankFactory.getTankTypes().contains(remoteTank)) {
                 remoteTank = "medium";
             }
-            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank));
+            boolean remoteReady = readyMatcher.find()
+                    ? Boolean.parseBoolean(readyMatcher.group(1))
+                    : previous != null && previous.ready();
+            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteReady));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
             }
@@ -315,7 +335,7 @@ public final class Session implements shared.IObserver {
         if (!idMatcher.find() || !kindMatcher.find() || !positionMatcher.find()) {
             return;
         }
-        Artifact artifact = artifactFactory.createArtifact(
+        Artifact artifact = artifactFactory.createArtifactAt(
                 kindMatcher.group(1),
                 idMatcher.group(1),
                 Integer.parseInt(positionMatcher.group(1)),
@@ -340,6 +360,6 @@ public final class Session implements shared.IObserver {
         return Math.max(min, Math.min(max, value));
     }
 
-    public record PlayerState(int x, int y, String team, String tankType) {
+    public record PlayerState(int x, int y, String team, String tankType, boolean ready) {
     }
 }
