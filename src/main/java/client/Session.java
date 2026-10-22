@@ -22,7 +22,9 @@ import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
 import shared.tank.Tank;
-import shared.tank.TankFactory;
+import shared.tank.TankAbstractFactory;
+import shared.tank.RedTankAbstractFactory;
+import shared.tank.BlueTankAbstractFactory;
 
 public final class Session implements shared.IObserver {
     public static final int PANEL_W = 800;
@@ -42,8 +44,10 @@ public final class Session implements shared.IObserver {
     private final shared.map.Map map = new shared.map.Map();
     private final MapObjectAbstractFactory factories = new DefaultMapObjectAbstractFactory();
     private final ArtifactFactory artifactFactory = factories.createArtifactFactory();
-    private final TankFactory tankFactory = factories.createTankFactory();
-    private volatile Tank currentTank = tankFactory.createTank("medium");
+    private final TankAbstractFactory redTankFactory = new RedTankAbstractFactory();
+    private final TankAbstractFactory blueTankFactory = new BlueTankAbstractFactory();
+    private volatile String selectedTankType = "medium";
+    private volatile Tank currentTank = redTankFactory.createTank("medium");
     private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
@@ -89,8 +93,17 @@ public final class Session implements shared.IObserver {
         return currentTank;
     }
 
-    public TankFactory getTankFactory() {
-        return tankFactory;
+    /** Returns the abstract factory matching the currently selected team.
+     * Before a team is selected, the red factory is used for lobby previews.
+     */
+    public TankAbstractFactory getTankFactory() {
+        return "blue".equals(team) ? blueTankFactory : redTankFactory;
+    }
+
+    /** Creates a tank for a specific player's team (used to render remote players). */
+    public Tank createTankForTeam(String playerTeam, String tankType) {
+        TankAbstractFactory factory = "blue".equals(playerTeam) ? blueTankFactory : redTankFactory;
+        return factory.createTank(tankType);
     }
 
     public boolean isReady() {
@@ -108,7 +121,8 @@ public final class Session implements shared.IObserver {
 
     public void changeTank(String tankType) {
         try {
-            currentTank = tankFactory.createTank(tankType);
+            selectedTankType = tankType;
+            currentTank = getTankFactory().createTank(tankType);
         } catch (IllegalArgumentException exception) {
             return;
         }
@@ -155,6 +169,8 @@ public final class Session implements shared.IObserver {
             return;
         }
         team = selectedTeam;
+        // Re-create the selected tank from the team's concrete abstract factory.
+        currentTank = getTankFactory().createTank(selectedTankType);
         RespawnBeacon beacon = map.getRespawnBeacon(selectedTeam);
         myX = beacon.getX();
         myY = beacon.getY();
@@ -309,7 +325,7 @@ public final class Session implements shared.IObserver {
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
             int remoteY = hasPosition ? Integer.parseInt(positionMatcher.group(2)) : previous == null ? 100 : previous.y();
             String remoteTank = tankMatcher.find() ? tankMatcher.group(1) : previous == null ? "medium" : previous.tankType();
-            if (!tankFactory.getTankTypes().contains(remoteTank)) {
+            if (!getTankFactory().getTankTypes().contains(remoteTank)) {
                 remoteTank = "medium";
             }
             boolean remoteReady = readyMatcher.find()

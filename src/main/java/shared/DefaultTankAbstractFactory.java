@@ -1,4 +1,4 @@
-package shared.tank;
+package shared;
 
 public final class DefaultTankAbstractFactory implements TankAbstractFactory {
     @Override public Tank createLightTank() { return new LightTank(); }
