@@ -1,4 +1,6 @@
-package shared;
+package shared.artifact;
+
+import shared.map.MapObjects;
 
 public abstract class Artifact extends MapObjects {
     public static final int SIZE = 20;

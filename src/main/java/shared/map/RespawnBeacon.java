@@ -1,4 +1,4 @@
-package shared;
+package shared.map;
 
 import java.awt.Color;
 

@@ -1,4 +1,4 @@
-package shared;
+package shared.tank;
 
 public abstract class TankBuilder {
     private Tank tank;

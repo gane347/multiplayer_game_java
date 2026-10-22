@@ -1,4 +1,4 @@
-package shared;
+package shared.map;
 
 public final class DefaultObjectFactory implements ObjectFactory {
     @Override

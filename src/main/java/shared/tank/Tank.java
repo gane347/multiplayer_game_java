@@ -1,4 +1,4 @@
-package shared;
+package shared.tank;
 
 import java.awt.Color;
 
@@ -57,4 +57,17 @@ public abstract class Tank implements Cloneable {
             return this;
         }
     }
+    /* Creates a deep copy of Tank
+    
+    @Override
+    public Tank clone() {
+        try {
+            Tank copy = (Tank) super.clone();
+            copy.treads = new Treads(this.treads);
+            return copy;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError("Tank must support cloning", e);
+        }
+    }
+    */
 }

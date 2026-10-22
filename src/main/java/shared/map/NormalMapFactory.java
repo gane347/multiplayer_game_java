@@ -1,4 +1,4 @@
-package shared;
+package shared.map;
 
 public class NormalMapFactory implements MapObjectFactory {
 

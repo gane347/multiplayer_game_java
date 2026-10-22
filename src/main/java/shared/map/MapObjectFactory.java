@@ -1,4 +1,4 @@
-package shared;
+package shared.map;
 
 public interface MapObjectFactory {
     Wall createWall(int x, int y, int width, int height);

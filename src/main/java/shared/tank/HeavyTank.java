@@ -1,4 +1,4 @@
-package shared;
+package shared.tank;
 
 public final class HeavyTank extends Tank {
     HeavyTank() { }

@@ -1,4 +1,4 @@
-package shared;
+package shared.tank;
 
 public class Treads {
     private String name;

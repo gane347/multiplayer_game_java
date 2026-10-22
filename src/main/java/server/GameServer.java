@@ -17,11 +17,11 @@ import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 
-import shared.Artifact;
-import shared.ArtifactFactory;
-import shared.DefaultArtifactFactory;
-import shared.MapObjects;
 import shared.IObserver;
+import shared.artifact.Artifact;
+import shared.artifact.ArtifactFactory;
+import shared.artifact.DefaultArtifactFactory;
+import shared.map.MapObjects;
 
 /**
  * Minimal WebSocket relay server.

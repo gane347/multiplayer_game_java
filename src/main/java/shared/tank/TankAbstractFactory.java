@@ -1,4 +1,4 @@
-package shared;
+package shared.tank;
 
 public interface TankAbstractFactory {
     Tank createLightTank();

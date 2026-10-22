@@ -1,26 +1,26 @@
-package shared;
+package shared.tank;
 
-public final class LightTankBuilder extends TankBuilder {
+public final class HeavyTankBuilder extends TankBuilder {
     @Override
     protected Tank createEmptyTank() {
-        return new LightTank();
+        return new HeavyTank();
     }
 
     @Override
     public TankBuilder assembleBody() {
-        current().setBody("Light hull", 70, 20);
+        current().setBody("Heavy armoured hull", 150, 30);
         return this;
     }
 
     @Override
     public TankBuilder addParts() {
-        current().setTracks("Fast tracks", 15, 40, 3);
+        current().setTracks("Wide heavy tracks", 50, 50, 1);
         return this;
     }
 
     @Override
     public TankBuilder addWeapons() {
-        current().setCannon("50mm cannon");
+        current().setCannon("120mm cannon");
         return this;
     }
 }

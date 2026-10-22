@@ -14,15 +14,15 @@ import java.util.regex.Pattern;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 
-import shared.Artifact;
-import shared.ArtifactFactory;
-import shared.DefaultMapObjectAbstractFactory;
-import shared.MapObjectAbstractFactory;
-import shared.Tank;
-import shared.TankFactory;
-import shared.MapObjects;
-import shared.RespawnBeacon;
-import shared.Wall;
+import shared.artifact.Artifact;
+import shared.artifact.ArtifactFactory;
+import shared.map.DefaultMapObjectAbstractFactory;
+import shared.map.MapObjectAbstractFactory;
+import shared.map.MapObjects;
+import shared.map.RespawnBeacon;
+import shared.map.Wall;
+import shared.tank.Tank;
+import shared.tank.TankFactory;
 
 public final class Session implements shared.IObserver {
     public static final int PANEL_W = 800;
@@ -39,7 +39,7 @@ public final class Session implements shared.IObserver {
 
     private final static Session instance = new Session();
 
-    private final shared.Map map = new shared.Map();
+    private final shared.map.Map map = new shared.map.Map();
     private final MapObjectAbstractFactory factories = new DefaultMapObjectAbstractFactory();
     private final ArtifactFactory artifactFactory = factories.createArtifactFactory();
     private final TankFactory tankFactory = factories.createTankFactory();

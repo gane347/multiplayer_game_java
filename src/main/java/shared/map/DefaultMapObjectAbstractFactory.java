@@ -1,4 +1,9 @@
-package shared;
+package shared.map;
+
+import shared.artifact.ArtifactFactory;
+import shared.artifact.DefaultArtifactFactory;
+import shared.tank.DefaultTankFactory;
+import shared.tank.TankFactory;
 
 public final class DefaultMapObjectAbstractFactory
         implements MapObjectAbstractFactory {

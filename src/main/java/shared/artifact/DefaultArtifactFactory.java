@@ -1,9 +1,12 @@
-package shared;
+package shared.artifact;
 
 import java.awt.Rectangle;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import shared.map.Map;
+import shared.map.MapObjects;
 
 public final class DefaultArtifactFactory implements ArtifactFactory {
     private static final List<String> TYPES = List.of("camouflage", "medicbag", "ammobox");
