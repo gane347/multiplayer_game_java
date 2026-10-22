@@ -14,7 +14,7 @@ public final class MediumTankBuilder extends TankBuilder {
 
     @Override
     public TankBuilder addParts() {
-        current().setTracks("Standard tracks", 2);
+        current().setTracks("Standard tracks", 20, 50, 2);
         return this;
     }
 

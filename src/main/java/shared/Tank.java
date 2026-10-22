@@ -2,11 +2,11 @@ package shared;
 
 import java.awt.Color;
 
-public abstract class Tank {
+public abstract class Tank implements Cloneable {
     private String hull;
     private int maxHealth;
     private int size;
-    private String tracks;
+    private Treads treads;
     private int movementSpeed;
     private String cannon;
 
@@ -17,7 +17,7 @@ public abstract class Tank {
     public int getMovementSpeed() { return movementSpeed; }
     public int getSize() { return size; }
     public String getHull() { return hull; }
-    public String getTracks() { return tracks; }
+    public Treads getTreads() { return treads; }
     public String getCannon() { return cannon; }
     public abstract String getType();
 
@@ -27,8 +27,8 @@ public abstract class Tank {
         this.size = size;
     }
 
-    void setTracks(String tracks, int movementSpeed) {
-        this.tracks = tracks;
+    void setTracks(String name, int length, int width, int movementSpeed) {
+        this.treads = new Treads(name, length, width);
         this.movementSpeed = movementSpeed;
     }
 
@@ -37,7 +37,7 @@ public abstract class Tank {
     }
 
     boolean isComplete() {
-        return hull != null && tracks != null && cannon != null;
+        return hull != null && treads != null && cannon != null;
     }
 
     public Color getColor(String team) {
@@ -47,5 +47,14 @@ public abstract class Tank {
             case "heavy" -> blue ? new Color(20, 70, 160) : new Color(160, 25, 25);
             default -> blue ? new Color(55, 125, 235) : new Color(235, 75, 75);
         };
+    }
+
+    public Tank makeCopy() {
+        try {
+            return (Tank) this.clone();
+        } catch (CloneNotSupportedException e) {
+            e.printStackTrace();
+            return this;
+        }
     }
 }
