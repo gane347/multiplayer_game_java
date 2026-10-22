@@ -1,5 +1,6 @@
 package client;
 
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.net.URI;
 import java.util.HashMap;
@@ -17,14 +18,10 @@ import org.java_websocket.handshake.ServerHandshake;
 import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.map.DefaultMapObjectAbstractFactory;
-import shared.map.GroundObject;
+import shared.map.MapFacade;
 import shared.map.MapObjectAbstractFactory;
-import shared.map.MapObject;
-import shared.map.RespawnBeacon;
-import shared.map.Wall;
 import shared.tank.Tank;
 import shared.tank.TankStats;
-import shared.tank.TankStatsAdapter;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
 import shared.tank.BlueTankAbstractFactory;
@@ -45,14 +42,14 @@ public final class Session implements shared.IObserver {
 
     private final static Session instance = new Session();
 
-    private final shared.map.Map map = new shared.map.Map();
+    private final MapFacade mapFacade = new MapFacade();
     private final MapObjectAbstractFactory factories = new DefaultMapObjectAbstractFactory();
     private final ArtifactFactory artifactFactory = factories.createArtifactFactory();
     private final TankAbstractFactory redTankFactory = new RedTankAbstractFactory();
     private final TankAbstractFactory blueTankFactory = new BlueTankAbstractFactory();
     private volatile String selectedTankType = "medium";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
-    private volatile TankStats currentStats = new TankStatsAdapter(currentTank);
+    private volatile TankStats currentStats;
     private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
@@ -67,6 +64,7 @@ public final class Session implements shared.IObserver {
     private WebSocketClient wsClient;
 
     private Session() {
+        applyGroundEffects();
     }
 
     public void setup(String playerId, String serverUri) {
@@ -181,9 +179,9 @@ public final class Session implements shared.IObserver {
         team = selectedTeam;
         // Re-create the selected tank from the team's concrete abstract factory.
         currentTank = getTankFactory().createTank(selectedTankType);
-        RespawnBeacon beacon = map.getRespawnBeacon(selectedTeam);
-        myX = beacon.getX();
-        myY = beacon.getY();
+        Point spawn = mapFacade.getSpawnPoint(selectedTeam);
+        myX = spawn.x;
+        myY = spawn.y;
         applyGroundEffects();
         sendTeamSelection();
         sendPosition();
@@ -206,10 +204,10 @@ public final class Session implements shared.IObserver {
         double nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
         double nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
 
-        if (!collidesWithWall((int) Math.round(nextX), getMyY(), size)) {
+        if (!mapFacade.collidesWithWall((int) Math.round(nextX), getMyY(), size)) {
             myX = nextX;
         }
-        if (!collidesWithWall(getMyX(), (int) Math.round(nextY), size)) {
+        if (!mapFacade.collidesWithWall(getMyX(), (int) Math.round(nextY), size)) {
             myY = nextY;
         }
         applyGroundEffects();
@@ -234,33 +232,7 @@ public final class Session implements shared.IObserver {
     }
 
     private void applyGroundEffects() {
-        TankStats stats = new TankStatsAdapter(currentTank);
-        int size = currentTank.getSize();
-        Rectangle playerBounds = new Rectangle(getMyX(), getMyY(), size, size);
-        for (MapObject object : map.getObjects()) {
-            if (object instanceof GroundObject ground) {
-                Rectangle groundBounds = new Rectangle(
-                        ground.getX(), ground.getY(), ground.getWidth(), ground.getHeight());
-                if (playerBounds.intersects(groundBounds)) {
-                    ground.setPlayerEffects(stats);
-                }
-            }
-        }
-        currentStats = stats;
-    }
-
-    private boolean collidesWithWall(int x, int y, int size) {
-        Rectangle playerBounds = new Rectangle(x, y, size, size);
-        for (MapObject object : map.getObjects()) {
-            if (object instanceof Wall wall) {
-                Rectangle wallBounds = new Rectangle(
-                        wall.getX(), wall.getY(), wall.getWidth(), wall.getHeight());
-                if (playerBounds.intersects(wallBounds)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        currentStats = mapFacade.getStatsAt(currentTank, getMyX(), getMyY());
     }
 
     private void connect(String serverUri) {

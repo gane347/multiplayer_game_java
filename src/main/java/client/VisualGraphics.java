@@ -35,6 +35,7 @@ import javax.swing.Timer;
 import shared.artifact.Artifact;
 import shared.map.Base;
 import shared.map.GroundObject;
+import shared.map.MapFacade;
 import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
@@ -50,7 +51,7 @@ public final class VisualGraphics extends JFrame {
     private static final Color LIGHT_RED = new Color(255, 130, 130);
 
     private final Session session;
-    private final shared.map.Map map = new shared.map.Map();
+    private final MapFacade map = new MapFacade();
     private final GamePanel panel = new GamePanel();
     private final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
     private final JLabel statusLabel = new JLabel("Choose a team to join the match", SwingConstants.CENTER);
