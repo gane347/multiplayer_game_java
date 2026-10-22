@@ -7,7 +7,7 @@ public abstract class Tank implements Cloneable {
     private int maxHealth;
     private int size;
     private Treads treads;
-    private int movementSpeed;
+    private double movementSpeed;
     private String cannon;
     private String factoryTeam;
 
@@ -15,7 +15,7 @@ public abstract class Tank implements Cloneable {
     }
 
     public int getMaxHealth() { return maxHealth; }
-    public int getMovementSpeed() { return movementSpeed; }
+    public double getMovementSpeed() { return movementSpeed; }
     public int getSize() { return size; }
     public String getHull() { return hull; }
     public Treads getTreads() { return treads; }
@@ -38,7 +38,7 @@ public abstract class Tank implements Cloneable {
         this.size = size;
     }
 
-    void setTracks(String name, int length, int width, int movementSpeed) {
+    void setTracks(String name, int length, int width, double movementSpeed) {
         this.treads = new Treads(name, length, width);
         this.movementSpeed = movementSpeed;
     }

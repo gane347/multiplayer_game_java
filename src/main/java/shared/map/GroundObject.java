@@ -8,7 +8,9 @@ public final class GroundObject extends MapObject {
     private GroundObjectStrategy strategy;
     private final Color color;
 
-    public GroundObject(int x, int y, int width, int height, GroundObjectStrategy strategy, Color color) {
+    public GroundObject(
+        int x, int y, int width, int height, GroundObjectStrategy strategy, Color color) {
+            
         super(x, y, width, height);
         this.strategy = strategy == null ? new DefaultTile() : strategy;
         this.color = color;

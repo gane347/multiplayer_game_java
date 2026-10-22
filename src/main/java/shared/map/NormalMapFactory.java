@@ -1,5 +1,7 @@
 package shared.map;
 
+import java.awt.Color;
+
 public class NormalMapFactory implements MapObjectFactory {
 
     @Override
@@ -22,6 +24,7 @@ public class NormalMapFactory implements MapObjectFactory {
     @Override
     public GroundObject createGroundObject(
         int x, int y, int width, int height, GroundObjectStrategy strategy, Color color) {
+            
         return new GroundObject(x, y, width, height, strategy, color);
-}
+    }
 }

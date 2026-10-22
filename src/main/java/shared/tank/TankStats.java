@@ -1,24 +1,11 @@
 package shared.tank;
 
-public final class TankStats {
-    private static final int MIN_SPEED = 1;
+public interface TankStats {
+    double getMovementSpeed();
 
-    private int movementSpeed;
-    private float opacity = 1f;
+    void setMovementSpeed(double movementSpeed);
 
-    public TankStats(Tank tank) {
-        this.movementSpeed = tank.getMovementSpeed();
-    }
+    float getOpacity();
 
-    public int getMovementSpeed() { return movementSpeed; }
-
-    public void setMovementSpeed(int movementSpeed) {
-        this.movementSpeed = Math.max(MIN_SPEED, movementSpeed);
-    }
-
-    public float getOpacity() { return opacity; }
-
-    public void setOpacity(float opacity) {
-        this.opacity = Math.max(0f, Math.min(1f, opacity));
-    }
+    void setOpacity(float opacity);
 }

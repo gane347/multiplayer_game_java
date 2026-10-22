@@ -166,7 +166,7 @@ public final class VisualGraphics extends JFrame {
         for (String type : session.getTankFactory().getTankTypes()) {
             Tank tank = session.getTankFactory().createTank(type);
             JToggleButton button = new JToggleButton(String.format(
-                    "<html><center><b>%s</b><br>HP %d &nbsp; Speed %d<br>%s</center></html>",
+                    "<html><center><b>%s</b><br>HP %d &nbsp; Speed %.1f<br>%s</center></html>",
                     capitalize(type), tank.getMaxHealth(), tank.getMovementSpeed(), tank.getCannon()));
             button.addActionListener(event -> {
                 if (!session.isReady()) {
@@ -322,7 +322,7 @@ public final class VisualGraphics extends JFrame {
             graphics2D.setColor(Color.BLACK);
             graphics2D.drawString("Tank: " + myTank.getType().toUpperCase(), 15, 20);
             graphics2D.drawString("HP: " + myTank.getMaxHealth(), 15, 42);
-            graphics2D.drawString("Speed: " + myStats.getMovementSpeed(), 15, 64);
+            graphics2D.drawString(String.format("Speed: %.1f", myStats.getMovementSpeed()), 15, 64);
             graphics2D.drawString("1: Light   2: Medium   3: Heavy", 15, 86);
         }
 

@@ -24,6 +24,7 @@ import shared.map.RespawnBeacon;
 import shared.map.Wall;
 import shared.tank.Tank;
 import shared.tank.TankStats;
+import shared.tank.TankStatsAdapter;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
 import shared.tank.BlueTankAbstractFactory;
@@ -51,15 +52,15 @@ public final class Session implements shared.IObserver {
     private final TankAbstractFactory blueTankFactory = new BlueTankAbstractFactory();
     private volatile String selectedTankType = "medium";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
-    private volatile TankStats currentStats = new TankStats(currentTank);
+    private volatile TankStats currentStats = new TankStatsAdapter(currentTank);
     private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
     private String playerId;
     private final Map<String, PlayerState> otherPlayers = new ConcurrentHashMap<>();
-    private volatile int myX = 100;
-    private volatile int myY = 100;
+    private volatile double myX = 100;
+    private volatile double myY = 100;
     private volatile String team;
     private volatile boolean usernameTaken;
     private volatile Runnable updateListener = () -> { };
@@ -82,11 +83,11 @@ public final class Session implements shared.IObserver {
     }
 
     public int getMyX() {
-        return myX;
+        return (int) Math.round(myX);
     }
 
     public int getMyY() {
-        return myY;
+        return (int) Math.round(myY);
     }
 
     public String getTeam() {
@@ -201,14 +202,14 @@ public final class Session implements shared.IObserver {
         }
 
         int size = currentTank.getSize();
-        int step = currentStats.getMovementSpeed();
-        int nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
-        int nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
+        double step = currentStats.getMovementSpeed();
+        double nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
+        double nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
 
-        if (!collidesWithWall(nextX, myY, size)) {
+        if (!collidesWithWall((int) Math.round(nextX), getMyY(), size)) {
             myX = nextX;
         }
-        if (!collidesWithWall(myX, nextY, size)) {
+        if (!collidesWithWall(getMyX(), (int) Math.round(nextY), size)) {
             myY = nextY;
         }
         applyGroundEffects();
@@ -221,7 +222,7 @@ public final class Session implements shared.IObserver {
         if (team == null) {
             return;
         }
-        Rectangle playerBounds = new Rectangle(myX, myY, currentTank.getSize(), currentTank.getSize());
+        Rectangle playerBounds = new Rectangle(getMyX(), getMyY(), currentTank.getSize(), currentTank.getSize());
         for (Artifact artifact : artifacts.values()) {
             Rectangle artifactBounds = new Rectangle(
                     artifact.getX(), artifact.getY(), artifact.getWidth(), artifact.getHeight());
@@ -233,9 +234,9 @@ public final class Session implements shared.IObserver {
     }
 
     private void applyGroundEffects() {
-        TankStats stats = new TankStats(currentTank);
+        TankStats stats = new TankStatsAdapter(currentTank);
         int size = currentTank.getSize();
-        Rectangle playerBounds = new Rectangle(myX, myY, size, size);
+        Rectangle playerBounds = new Rectangle(getMyX(), getMyY(), size, size);
         for (MapObject object : map.getObjects()) {
             if (object instanceof GroundObject ground) {
                 Rectangle groundBounds = new Rectangle(
@@ -305,7 +306,7 @@ public final class Session implements shared.IObserver {
 
     private void sendPosition() {
         send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"ready\":%b,\"opacity\":%s}",
-                playerId, myX, myY, team == null ? "" : team, currentTank.getType(), ready,
+                playerId, getMyX(), getMyY(), team == null ? "" : team, currentTank.getType(), ready,
                 currentStats.getOpacity()));
     }
 
@@ -404,7 +405,7 @@ public final class Session implements shared.IObserver {
         updateListener.run();
     }
 
-    private int clamp(int value, int min, int max) {
+    private double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }
 
