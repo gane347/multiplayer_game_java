@@ -21,6 +21,7 @@ import shared.map.MapObjectAbstractFactory;
 import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
+import shared.tank.Engine;
 import shared.tank.Tank;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
@@ -38,6 +39,7 @@ public final class Session implements shared.IObserver {
         private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
+    private static final Pattern ENGINE_PATTERN = Pattern.compile("\"engine\"\\s*:\\s*\"([^\"]+)\"");
 
     private final static Session instance = new Session();
 
@@ -47,6 +49,7 @@ public final class Session implements shared.IObserver {
     private final TankAbstractFactory redTankFactory = new RedTankAbstractFactory();
     private final TankAbstractFactory blueTankFactory = new BlueTankAbstractFactory();
     private volatile String selectedTankType = "medium";
+    private volatile String selectedEngineType = "diesel";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
     private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
@@ -100,10 +103,17 @@ public final class Session implements shared.IObserver {
         return "blue".equals(team) ? blueTankFactory : redTankFactory;
     }
 
-    /** Creates a tank for a specific player's team (used to render remote players). */
-    public Tank createTankForTeam(String playerTeam, String tankType) {
+    public Tank createTankForTeam(String playerTeam, String tankType, String engineType) {
         TankAbstractFactory factory = "blue".equals(playerTeam) ? blueTankFactory : redTankFactory;
-        return factory.createTank(tankType);
+        Tank tank = factory.createTank(tankType);
+        tank.setEngine(Engine.create(engineType));
+        return tank;
+    }
+
+    private Tank buildSelectedTank() {
+        Tank tank = getTankFactory().createTank(selectedTankType);
+        tank.setEngine(Engine.create(selectedEngineType));
+        return tank;
     }
 
     public boolean isReady() {
@@ -120,14 +130,23 @@ public final class Session implements shared.IObserver {
     }
 
     public void changeTank(String tankType) {
-        try {
-            selectedTankType = tankType;
-            currentTank = getTankFactory().createTank(tankType);
-        } catch (IllegalArgumentException exception) {
+        if (!getTankFactory().getTankTypes().contains(tankType)) {
             return;
         }
+        selectedTankType = tankType;
+        currentTank = buildSelectedTank();
         sendPosition();
         checkArtifactPickup();
+        updateListener.run();
+    }
+
+    public void changeEngine(String engineType) {
+        if (!Engine.TYPES.contains(engineType)) {
+            return;
+        }
+        selectedEngineType = engineType;
+        currentTank = buildSelectedTank();
+        sendPosition();
         updateListener.run();
     }
 
@@ -170,7 +189,7 @@ public final class Session implements shared.IObserver {
         }
         team = selectedTeam;
         // Re-create the selected tank from the team's concrete abstract factory.
-        currentTank = getTankFactory().createTank(selectedTankType);
+        currentTank = buildSelectedTank();
         RespawnBeacon beacon = map.getRespawnBeacon(selectedTeam);
         myX = beacon.getX();
         myY = beacon.getY();
@@ -277,8 +296,9 @@ public final class Session implements shared.IObserver {
     }
 
     private void sendPosition() {
-        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"ready\":%b}",
-                playerId, myX, myY, team == null ? "" : team, currentTank.getType(), ready));
+        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"engine\":\"%s\",\"ready\":%b}",
+                playerId, myX, myY, team == null ? "" : team, currentTank.getType(),
+                currentTank.getEngine().getType(), ready));
     }
 
     private void sendTeamSelection() {
@@ -320,6 +340,7 @@ public final class Session implements shared.IObserver {
             Matcher positionMatcher = POSITION_PATTERN.matcher(message);
             Matcher tankMatcher = TANK_PATTERN.matcher(message);
             Matcher readyMatcher = READY_PATTERN.matcher(message);
+            Matcher engineMatcher = ENGINE_PATTERN.matcher(message);
             String remoteTeam = teamMatcher.find() ? teamMatcher.group(1) : previous == null ? null : previous.team();
             boolean hasPosition = positionMatcher.find();
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
@@ -331,7 +352,11 @@ public final class Session implements shared.IObserver {
             boolean remoteReady = readyMatcher.find()
                     ? Boolean.parseBoolean(readyMatcher.group(1))
                     : previous != null && previous.ready();
-            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteReady));
+            String remoteEngine = engineMatcher.find() ? engineMatcher.group(1) : previous == null ? "diesel" : previous.engineType();
+            if (!Engine.TYPES.contains(remoteEngine)) {
+                remoteEngine = "diesel";
+            }
+            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteEngine, remoteReady));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
             }
@@ -376,6 +401,6 @@ public final class Session implements shared.IObserver {
         return Math.max(min, Math.min(max, value));
     }
 
-    public record PlayerState(int x, int y, String team, String tankType, boolean ready) {
+    public record PlayerState(int x, int y, String team, String tankType, String engineType, boolean ready) {
     }
 }

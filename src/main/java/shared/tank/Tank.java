@@ -7,20 +7,34 @@ public abstract class Tank implements Cloneable {
     private int maxHealth;
     private int size;
     private Treads treads;
-    private int movementSpeed;
     private String cannon;
     private String factoryTeam;
+    private Engine engine;
 
     protected Tank() {
     }
 
     public int getMaxHealth() { return maxHealth; }
-    public int getMovementSpeed() { return movementSpeed; }
     public int getSize() { return size; }
     public String getHull() { return hull; }
     public Treads getTreads() { return treads; }
     public String getCannon() { return cannon; }
     public abstract String getType();
+
+    public abstract int getWeight();
+
+    public int getMovementSpeed() {
+        return engine.calculateSpeed(getWeight());
+    }
+
+    public Engine getEngine() { return engine; }
+
+    public void setEngine(Engine engine) {
+        if (engine == null) {
+            throw new IllegalArgumentException("A tank needs an engine");
+        }
+        this.engine = engine;
+    }
 
     /** Team identity assigned by the concrete team-specific abstract factory. */
     public String getFactoryTeam() { return factoryTeam; }
@@ -38,9 +52,8 @@ public abstract class Tank implements Cloneable {
         this.size = size;
     }
 
-    void setTracks(String name, int length, int width, int movementSpeed) {
+    void setTracks(String name, int length, int width) {
         this.treads = new Treads(name, length, width);
-        this.movementSpeed = movementSpeed;
     }
 
     void setCannon(String cannon) {
@@ -48,7 +61,7 @@ public abstract class Tank implements Cloneable {
     }
 
     boolean isComplete() {
-        return hull != null && treads != null && cannon != null;
+        return hull != null && treads != null && engine != null && cannon != null;
     }
 
     public Color getColor(String team) {

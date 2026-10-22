@@ -14,7 +14,8 @@ public final class LightTankBuilder extends TankBuilder {
 
     @Override
     public TankBuilder addParts() {
-        current().setTracks("Fast tracks", 15, 40, 3);
+        current().setTracks("Fast tracks", 15, 40);
+        current().setEngine(new DieselEngine());
         return this;
     }
 
