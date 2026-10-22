@@ -1,28 +1,28 @@
 package shared;
 
 import java.util.List;
+import java.util.Map;
 
 public final class DefaultTankFactory implements TankFactory {
 
-    private static final List<String> TYPES = List.of("light", "medium", "heavy");
+    private final Map<String, Tank> prototypes = Map.of(
+        "light", construct(new LightTankBuilder()),
+        "medium", construct(new MediumTankBuilder()),
+        "heavy", construct(new HeavyTankBuilder())
+    );
 
     @Override
     public Tank createTank(String type) {
-        if (type == null) {
-            throw new IllegalArgumentException("Tank type cannot be null");
+        Tank prototype = prototypes.get(type);
+        if (prototype == null) {
+            throw new IllegalArgumentException("Unknown tank type: " + type);
         }
-        TankBuilder builder = switch (type) {
-            case "light" -> new LightTankBuilder();
-            case "medium" -> new MediumTankBuilder();
-            case "heavy" -> new HeavyTankBuilder();
-            default -> throw new IllegalArgumentException("Unknown tank type: " + type);
-        };
-        return construct(builder);
+        return prototype.makeCopy();
     }
 
     @Override
     public List<String> getTankTypes() {
-        return TYPES;
+        return List.copyOf(prototypes.keySet());
     }
 
     private Tank construct(TankBuilder builder) {

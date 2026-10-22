@@ -14,7 +14,7 @@ public final class HeavyTankBuilder extends TankBuilder {
 
     @Override
     public TankBuilder addParts() {
-        current().setTracks("Wide heavy tracks", 1);
+        current().setTracks("Wide heavy tracks", 50, 50, 1);
         return this;
     }
 
