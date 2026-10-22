@@ -19,10 +19,10 @@ import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 
-import shared.Artifact;
-import shared.ArtifactFactory;
-import shared.DefaultArtifactFactory;
-import shared.MapObjects;
+import shared.artifact.Artifact;
+import shared.artifact.ArtifactFactory;
+import shared.artifact.DefaultArtifactFactory;
+import shared.map.MapObject;
 
 /**
  * Minimal WebSocket relay server.
@@ -54,7 +54,7 @@ public class GameServer extends WebSocketServer {
     private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
 
     private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
-    private final shared.Map map = new shared.Map();
+    private final shared.map.Map map = new shared.map.Map();
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final AtomicInteger nextArtifactNumber = new AtomicInteger(1);
     private final Random random = new Random();
@@ -155,7 +155,7 @@ public class GameServer extends WebSocketServer {
         String type = types.get(random.nextInt(types.size()));
         String id = "a" + nextArtifactNumber.getAndIncrement();
 
-        Artifact artifact = artifactFactory.createArtifact(type, id, spot.x, spot.y);
+        Artifact artifact = artifactFactory.createArtifactAt(type, id, spot.x, spot.y);
         artifacts.put(id, artifact);
         broadcastToAll(spawnMessage(artifact));
         System.out.println("[server] spawned " + type + " " + id + " at " + spot.x + "," + spot.y);
@@ -176,7 +176,7 @@ public class GameServer extends WebSocketServer {
     }
 
     private boolean isFree(Rectangle candidate) {
-        for (MapObjects object : map.getObjects()) {
+        for (MapObject object : map.getObjects()) {
             if (candidate.intersects(bounds(object))) {
                 return false;
             }
@@ -189,7 +189,7 @@ public class GameServer extends WebSocketServer {
         return true;
     }
 
-    private Rectangle bounds(MapObjects object) {
+    private Rectangle bounds(MapObject object) {
         return new Rectangle(object.getX(), object.getY(), object.getWidth(), object.getHeight());
     }
 

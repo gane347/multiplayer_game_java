@@ -18,4 +18,10 @@ public class NormalMapFactory implements MapObjectFactory {
 
         return new RespawnBeacon(x, y, size, team);
     }
+
+    @Override
+    public GroundObject createGroundObject(
+        int x, int y, int width, int height, GroundObjectStrategy strategy, Color color) {
+        return new GroundObject(x, y, width, height, strategy, color);
+}
 }

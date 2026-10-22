@@ -17,11 +17,13 @@ import org.java_websocket.handshake.ServerHandshake;
 import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.map.DefaultMapObjectAbstractFactory;
+import shared.map.GroundObject;
 import shared.map.MapObjectAbstractFactory;
 import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
 import shared.tank.Tank;
+import shared.tank.TankStats;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
 import shared.tank.BlueTankAbstractFactory;
@@ -38,6 +40,7 @@ public final class Session implements shared.IObserver {
         private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
+    private static final Pattern OPACITY_PATTERN = Pattern.compile("\"opacity\"\\s*:\\s*([0-9.]+)");
 
     private final static Session instance = new Session();
 
@@ -48,6 +51,7 @@ public final class Session implements shared.IObserver {
     private final TankAbstractFactory blueTankFactory = new BlueTankAbstractFactory();
     private volatile String selectedTankType = "medium";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
+    private volatile TankStats currentStats = new TankStats(currentTank);
     private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
@@ -93,6 +97,10 @@ public final class Session implements shared.IObserver {
         return currentTank;
     }
 
+    public TankStats getCurrentStats() {
+        return currentStats;
+    }
+
     /** Returns the abstract factory matching the currently selected team.
      * Before a team is selected, the red factory is used for lobby previews.
      */
@@ -126,6 +134,7 @@ public final class Session implements shared.IObserver {
         } catch (IllegalArgumentException exception) {
             return;
         }
+        applyGroundEffects();
         sendPosition();
         checkArtifactPickup();
         updateListener.run();
@@ -174,6 +183,7 @@ public final class Session implements shared.IObserver {
         RespawnBeacon beacon = map.getRespawnBeacon(selectedTeam);
         myX = beacon.getX();
         myY = beacon.getY();
+        applyGroundEffects();
         sendTeamSelection();
         sendPosition();
         updateListener.run();
@@ -191,7 +201,7 @@ public final class Session implements shared.IObserver {
         }
 
         int size = currentTank.getSize();
-        int step = currentTank.getMovementSpeed();
+        int step = currentStats.getMovementSpeed();
         int nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
         int nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
 
@@ -201,6 +211,7 @@ public final class Session implements shared.IObserver {
         if (!collidesWithWall(myX, nextY, size)) {
             myY = nextY;
         }
+        applyGroundEffects();
         sendPosition();
         checkArtifactPickup();
         updateListener.run();
@@ -219,6 +230,22 @@ public final class Session implements shared.IObserver {
                         playerId, artifact.getId()));
             }
         }
+    }
+
+    private void applyGroundEffects() {
+        TankStats stats = new TankStats(currentTank);
+        int size = currentTank.getSize();
+        Rectangle playerBounds = new Rectangle(myX, myY, size, size);
+        for (MapObject object : map.getObjects()) {
+            if (object instanceof GroundObject ground) {
+                Rectangle groundBounds = new Rectangle(
+                        ground.getX(), ground.getY(), ground.getWidth(), ground.getHeight());
+                if (playerBounds.intersects(groundBounds)) {
+                    ground.setPlayerEffects(stats);
+                }
+            }
+        }
+        currentStats = stats;
     }
 
     private boolean collidesWithWall(int x, int y, int size) {
@@ -277,8 +304,9 @@ public final class Session implements shared.IObserver {
     }
 
     private void sendPosition() {
-        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"ready\":%b}",
-                playerId, myX, myY, team == null ? "" : team, currentTank.getType(), ready));
+        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"ready\":%b,\"opacity\":%s}",
+                playerId, myX, myY, team == null ? "" : team, currentTank.getType(), ready,
+                currentStats.getOpacity()));
     }
 
     private void sendTeamSelection() {
@@ -320,6 +348,7 @@ public final class Session implements shared.IObserver {
             Matcher positionMatcher = POSITION_PATTERN.matcher(message);
             Matcher tankMatcher = TANK_PATTERN.matcher(message);
             Matcher readyMatcher = READY_PATTERN.matcher(message);
+            Matcher opacityMatcher = OPACITY_PATTERN.matcher(message);
             String remoteTeam = teamMatcher.find() ? teamMatcher.group(1) : previous == null ? null : previous.team();
             boolean hasPosition = positionMatcher.find();
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
@@ -331,7 +360,10 @@ public final class Session implements shared.IObserver {
             boolean remoteReady = readyMatcher.find()
                     ? Boolean.parseBoolean(readyMatcher.group(1))
                     : previous != null && previous.ready();
-            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteReady));
+            float remoteOpacity = opacityMatcher.find()
+                    ? Float.parseFloat(opacityMatcher.group(1))
+                    : previous == null ? 1f : previous.opacity();
+            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteReady, remoteOpacity));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
             }
@@ -376,6 +408,6 @@ public final class Session implements shared.IObserver {
         return Math.max(min, Math.min(max, value));
     }
 
-    public record PlayerState(int x, int y, String team, String tankType, boolean ready) {
+    public record PlayerState(int x, int y, String team, String tankType, boolean ready, float opacity) {
     }
 }
