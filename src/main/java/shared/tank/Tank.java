@@ -9,6 +9,7 @@ public abstract class Tank implements Cloneable {
     private Treads treads;
     private int movementSpeed;
     private String cannon;
+    private String factoryTeam;
 
     protected Tank() {
     }
@@ -20,6 +21,16 @@ public abstract class Tank implements Cloneable {
     public Treads getTreads() { return treads; }
     public String getCannon() { return cannon; }
     public abstract String getType();
+
+    /** Team identity assigned by the concrete team-specific abstract factory. */
+    public String getFactoryTeam() { return factoryTeam; }
+
+    void setFactoryTeam(String team) { this.factoryTeam = team; }
+
+    /** Returns the color associated with the team family that created this tank. */
+    public Color getColor() {
+        return getColor(factoryTeam);
+    }
 
     void setBody(String hull, int maxHealth, int size) {
         this.hull = hull;
