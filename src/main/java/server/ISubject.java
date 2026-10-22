@@ -2,7 +2,7 @@ package server;
 
 import shared.IObserver;
 
-public interface Subject {
+public interface ISubject {
     void attach(IObserver observer);
 
     void detach(IObserver observer);

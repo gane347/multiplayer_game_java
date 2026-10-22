@@ -1,8 +1,8 @@
 package shared.artifact;
 
-import shared.map.MapObjects;
+import shared.map.MapObject;
 
-public abstract class Artifact extends MapObjects {
+public abstract class Artifact extends MapObject {
     public static final int SIZE = 20;
 
     private final String id;

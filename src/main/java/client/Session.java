@@ -18,7 +18,7 @@ import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.map.DefaultMapObjectAbstractFactory;
 import shared.map.MapObjectAbstractFactory;
-import shared.map.MapObjects;
+import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
 import shared.tank.Tank;
@@ -207,7 +207,7 @@ public final class Session implements shared.IObserver {
 
     private boolean collidesWithWall(int x, int y, int size) {
         Rectangle playerBounds = new Rectangle(x, y, size, size);
-        for (MapObjects object : map.getObjects()) {
+        for (MapObject object : map.getObjects()) {
             if (object instanceof Wall wall) {
                 Rectangle wallBounds = new Rectangle(
                         wall.getX(), wall.getY(), wall.getWidth(), wall.getHeight());

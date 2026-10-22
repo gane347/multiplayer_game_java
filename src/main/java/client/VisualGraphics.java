@@ -32,7 +32,7 @@ import javax.swing.Timer;
 
 import shared.artifact.Artifact;
 import shared.map.Base;
-import shared.map.MapObjects;
+import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
 import shared.tank.Tank;
@@ -366,7 +366,7 @@ public final class VisualGraphics extends JFrame {
         }
 
         private void drawMap(Graphics2D graphics2D) {
-            for (MapObjects object : map.getObjects()) {
+            for (MapObject object : map.getObjects()) {
                 graphics2D.setColor(object.getColor());
                 if (object instanceof Wall) {
                     graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());

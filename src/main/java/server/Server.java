@@ -21,7 +21,7 @@ import shared.IObserver;
 import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.artifact.DefaultArtifactFactory;
-import shared.map.MapObjects;
+import shared.map.MapObject;
 
 /**
  * Minimal WebSocket relay server.
@@ -39,7 +39,7 @@ import shared.map.MapObjects;
  * spot and tells all clients. When a client touches one it asks to pick it up;
  * the first request wins and the server tells everyone to remove it.
  */
-public class GameServer extends WebSocketServer implements Subject {
+public class Server extends WebSocketServer implements ISubject {
     private static final int ARTIFACT_SPAWN_SECONDS = 10;
     private static final int MAX_ARTIFACTS = 10;
     private static final int SPAWN_ATTEMPTS = 10;
@@ -59,7 +59,7 @@ public class GameServer extends WebSocketServer implements Subject {
         return thread;
     });
 
-    public GameServer(int port) {
+    public Server(int port) {
         super(new InetSocketAddress(port));
     }
 
@@ -247,7 +247,7 @@ public class GameServer extends WebSocketServer implements Subject {
         return false;
     }
 
-    private Rectangle bounds(MapObjects object) {
+    private Rectangle bounds(MapObject object) {
         return new Rectangle(object.getX(), object.getY(), object.getWidth(), object.getHeight());
     }
 
@@ -302,7 +302,7 @@ public class GameServer extends WebSocketServer implements Subject {
         if (args.length > 0) {
             port = Integer.parseInt(args[0]);
         }
-        GameServer server = new GameServer(port);
+        Server server = new Server(port);
         server.start();
         System.out.println("[server] press Ctrl+C to stop");
     }

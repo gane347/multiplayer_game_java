@@ -2,8 +2,8 @@ package client;
 
 import javax.swing.SwingUtilities;
 
-public final class GameClient {
-    private GameClient() {
+public final class Client {
+    private Client() {
     }
 
     public static void main(String[] args) {

@@ -2,7 +2,7 @@ package shared.map;
 
 import java.awt.Color;
 
-public final class RespawnBeacon extends MapObjects {
+public final class RespawnBeacon extends MapObject {
     private final String team;
 
     public RespawnBeacon(int x, int y, int size, String team) {

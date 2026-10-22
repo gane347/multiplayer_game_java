@@ -2,7 +2,7 @@ package shared.map;
 
 import java.awt.Color;
 
-public final class Wall extends MapObjects {
+public final class Wall extends MapObject {
     public Wall(int x, int y, int width, int height) {
         super(x, y, width, height);
     }

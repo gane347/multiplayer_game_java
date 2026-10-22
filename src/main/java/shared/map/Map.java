@@ -4,7 +4,7 @@ import java.util.List;
 
 public final class Map {
     private final ObjectFactory factory = new DefaultObjectFactory();
-    private final List<MapObjects> objects;
+    private final List<MapObject> objects;
 
     public Map() {
         int wallThickness = 14;
@@ -29,10 +29,10 @@ public final class Map {
         );
     }
 
-    public List<MapObjects> getObjects() { return objects; }
+    public List<MapObject> getObjects() { return objects; }
 
     public RespawnBeacon getRespawnBeacon(String team) {
-        for (MapObjects object : objects) {
+        for (MapObject object : objects) {
             if (object instanceof RespawnBeacon beacon && team.equals(beacon.getTeam())) return beacon;
         }
         throw new IllegalArgumentException("No respawn beacon exists for team: " + team);

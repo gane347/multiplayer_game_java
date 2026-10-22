@@ -6,7 +6,7 @@ import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import shared.map.Map;
-import shared.map.MapObjects;
+import shared.map.MapObject;
 
 public final class DefaultArtifactFactory implements ArtifactFactory {
     private static final List<String> TYPES = List.of("camouflage", "medicbag", "ammobox");
@@ -62,7 +62,7 @@ public final class DefaultArtifactFactory implements ArtifactFactory {
     }
 
     private boolean isFree(Rectangle candidate) {
-        for (MapObjects object : map.getObjects()) {
+        for (MapObject object : map.getObjects()) {
             Rectangle bounds = new Rectangle(object.getX(), object.getY(), object.getWidth(), object.getHeight());
             if (candidate.intersects(bounds)) {
                 return false;

@@ -2,7 +2,7 @@ package shared.map;
 
 import java.awt.Color;
 
-public final class Base extends MapObjects {
+public final class Base extends MapObject {
     private final String team;
 
     public Base(int x, int y, int size, String team) {
