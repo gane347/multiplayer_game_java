@@ -224,7 +224,7 @@ public final class VisualGraphics extends JFrame {
                 ? "Choose a team and a tank, then press Ready."
                 : String.format("Team: %s &nbsp;|&nbsp; Tank: %s (%s, %s, %s)",
                         capitalize(team), capitalize(tank.getType()),
-                        tank.getHull(), tank.getTracks(), tank.getCannon());
+                        tank.getHull(), tank.getTreads().getName(), tank.getCannon());
         statusLabel.setText("<html><center>" + choice + "<br><br>" + playersStatus() + "</center></html>");
     }
 
