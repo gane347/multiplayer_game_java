@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 
+<<<<<<< Updated upstream
 import shared.Artifact;
 import shared.ArtifactFactory;
 import shared.DefaultArtifactFactory;
@@ -23,6 +24,19 @@ import shared.TankAbstractFactory;
 import shared.MapObjects;
 import shared.RespawnBeacon;
 import shared.Wall;
+=======
+import shared.artifact.Artifact;
+import shared.artifact.ArtifactFactory;
+import shared.map.DefaultMapObjectAbstractFactory;
+import shared.map.MapObjectAbstractFactory;
+import shared.map.MapObject;
+import shared.map.RespawnBeacon;
+import shared.map.Wall;
+import shared.tank.Tank;
+import shared.tank.TankAbstractFactory;
+import shared.tank.RedTankAbstractFactory;
+import shared.tank.BlueTankAbstractFactory;
+>>>>>>> Stashed changes
 
 public final class Session {
     public static final int PANEL_W = 800;
@@ -38,10 +52,21 @@ public final class Session {
 
     private final static Session instance = new Session();
 
+<<<<<<< Updated upstream
     private final shared.Map map = new shared.Map();
     private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
     private final TankAbstractFactory tankFactory = new DefaultTankAbstractFactory();
     private volatile Tank currentTank = tankFactory.createMediumTank();
+=======
+    private final shared.map.Map map = new shared.map.Map();
+    private final MapObjectAbstractFactory factories = new DefaultMapObjectAbstractFactory();
+    private final ArtifactFactory artifactFactory = factories.createArtifactFactory();
+    private final TankAbstractFactory redTankFactory = new RedTankAbstractFactory();
+    private final TankAbstractFactory blueTankFactory = new BlueTankAbstractFactory();
+    private volatile String selectedTankType = "medium";
+    private volatile Tank currentTank = redTankFactory.createTank("medium");
+    private volatile boolean ready;
+>>>>>>> Stashed changes
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
@@ -86,13 +111,28 @@ public final class Session {
         return currentTank;
     }
 
+<<<<<<< Updated upstream
     public TankAbstractFactory getTankFactory() {
         return tankFactory;
+=======
+    /** Returns the abstract factory matching the currently selected team.
+     * Before a team is selected, the red factory is used for lobby previews.
+     */
+    public TankAbstractFactory getTankFactory() {
+        return "blue".equals(team) ? blueTankFactory : redTankFactory;
+    }
+
+    /** Creates a tank for a specific player's team (used to render remote players). */
+    public Tank createTankForTeam(String playerTeam, String tankType) {
+        TankAbstractFactory factory = "blue".equals(playerTeam) ? blueTankFactory : redTankFactory;
+        return factory.createTank(tankType);
+>>>>>>> Stashed changes
     }
 
     public void changeTank(String tankType) {
         try {
-            currentTank = tankFactory.createTank(tankType);
+            selectedTankType = tankType;
+            currentTank = getTankFactory().createTank(tankType);
         } catch (IllegalArgumentException exception) {
             return;
         }
@@ -139,6 +179,8 @@ public final class Session {
             return;
         }
         team = selectedTeam;
+        // Re-create the selected tank from the team's concrete abstract factory.
+        currentTank = getTankFactory().createTank(selectedTankType);
         RespawnBeacon beacon = map.getRespawnBeacon(selectedTeam);
         myX = beacon.getX();
         myY = beacon.getY();
@@ -291,7 +333,11 @@ public final class Session {
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
             int remoteY = hasPosition ? Integer.parseInt(positionMatcher.group(2)) : previous == null ? 100 : previous.y();
             String remoteTank = tankMatcher.find() ? tankMatcher.group(1) : previous == null ? "medium" : previous.tankType();
+<<<<<<< Updated upstream
             if (!"light".equals(remoteTank) && !"medium".equals(remoteTank) && !"heavy".equals(remoteTank)) {
+=======
+            if (!getTankFactory().getTankTypes().contains(remoteTank)) {
+>>>>>>> Stashed changes
                 remoteTank = "medium";
             }
             otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank));

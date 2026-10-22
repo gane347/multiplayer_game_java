@@ -192,24 +192,6 @@ public final class VisualGraphics extends JFrame {
         }
     }
 
-    private Color tankColor(String team, String tankType, boolean isLocalPlayer) {
-        if ("blue".equals(team)) {
-            return switch (tankType) {
-                case "light" -> LIGHT_BLUE;
-                case "heavy" -> DARK_BLUE;
-                default -> BLUE;
-            };
-        }
-        if ("red".equals(team)) {
-            return switch (tankType) {
-                case "light" -> LIGHT_RED;
-                case "heavy" -> DARK_RED;
-                default -> RED;
-            };
-        }
-        return Color.GRAY;
-    }
-
     private final class GamePanel extends JPanel {
         GamePanel() {
             setBackground(Color.WHITE);
@@ -231,7 +213,14 @@ public final class VisualGraphics extends JFrame {
 
             for (Map.Entry<String, Session.PlayerState> entry : session.getOtherPlayers().entrySet()) {
                 Session.PlayerState player = entry.getValue();
+<<<<<<< Updated upstream
                 Tank remoteTank = session.getTankFactory().createTank(player.tankType());
+=======
+                if (!player.ready()) {
+                    continue;
+                }
+                Tank remoteTank = session.createTankForTeam(player.team(), player.tankType());
+>>>>>>> Stashed changes
                 drawTank(graphics2D, player.x(), player.y(), player.team(),
                         remoteTank, entry.getKey(), false);
             }
@@ -246,7 +235,7 @@ public final class VisualGraphics extends JFrame {
         private void drawTank(Graphics2D graphics2D, int x, int y, String team,
                               Tank tank, String label, boolean local) {
             int size = tank.getSize();
-            graphics2D.setColor(tankColor(team, tank.getType(), local));
+            graphics2D.setColor(tank.getColor());
             graphics2D.fillRect(x, y, size, size);
             graphics2D.setColor(Color.BLACK);
             graphics2D.drawRect(x, y, size, size);

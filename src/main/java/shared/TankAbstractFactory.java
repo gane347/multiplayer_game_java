@@ -1,5 +1,8 @@
 package shared;
 
+import java.util.List;
+
+/** Abstract Factory for a family of team-specific tank products. */
 public interface TankAbstractFactory {
     Tank createLightTank();
     Tank createMediumTank();
@@ -15,5 +18,9 @@ public interface TankAbstractFactory {
             case "heavy" -> createHeavyTank();
             default -> throw new IllegalArgumentException("Unknown tank type: " + type);
         };
+    }
+
+    default List<String> getTankTypes() {
+        return List.of("light", "medium", "heavy");
     }
 }
