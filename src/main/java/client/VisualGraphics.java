@@ -30,12 +30,12 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-import shared.Artifact;
-import shared.Base;
-import shared.MapObjects;
-import shared.RespawnBeacon;
-import shared.Tank;
-import shared.Wall;
+import shared.artifact.Artifact;
+import shared.map.Base;
+import shared.map.MapObject;
+import shared.map.RespawnBeacon;
+import shared.map.Wall;
+import shared.tank.Tank;
 
 public final class VisualGraphics extends JFrame {
     private static final Color BLUE = new Color(55, 125, 235);
@@ -46,7 +46,7 @@ public final class VisualGraphics extends JFrame {
     private static final Color LIGHT_RED = new Color(255, 130, 130);
 
     private final Session session;
-    private final shared.Map map = new shared.Map();
+    private final shared.map.Map map = new shared.map.Map();
     private final GamePanel panel = new GamePanel();
     private final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
     private final JLabel statusLabel = new JLabel("Choose a team to join the match", SwingConstants.CENTER);
@@ -366,7 +366,7 @@ public final class VisualGraphics extends JFrame {
         }
 
         private void drawMap(Graphics2D graphics2D) {
-            for (MapObjects object : map.getObjects()) {
+            for (MapObject object : map.getObjects()) {
                 graphics2D.setColor(object.getColor());
                 if (object instanceof Wall) {
                     graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
