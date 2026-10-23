@@ -17,7 +17,7 @@ public final class DefaultTankFactory implements TankFactory {
         if (prototype == null) {
             throw new IllegalArgumentException("Unknown tank type: " + type);
         }
-        return prototype.makeCopy();
+        return prototype.clone();
     }
 
     @Override
