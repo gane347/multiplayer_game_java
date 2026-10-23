@@ -72,26 +72,39 @@ public abstract class Tank implements Cloneable {
             default -> blue ? new Color(55, 125, 235) : new Color(235, 75, 75);
         };
     }
-
-    public Tank makeCopy() {
-        try {
-            return (Tank) this.clone();
-        } catch (CloneNotSupportedException e) {
-            e.printStackTrace();
-            return this;
-        }
-    }
-    /* Creates a deep copy of Tank
     
     @Override
     public Tank clone() {
-        try {
-            Tank copy = (Tank) super.clone();
-            copy.treads = new Treads(this.treads);
-            return copy;
-        } catch (CloneNotSupportedException e) {
-            throw new AssertionError("Tank must support cloning", e);
-        }
+    try {
+        Tank copy = (Tank) super.clone();
+        copy.treads = new Treads(this.treads);
+        copy.engine = this.engine.copy();
+
+        System.out.printf(
+                "Tank cloned:%n" +
+                "  Engine original: %s%n" +
+                "  Engine copy:     %s%n" +
+                "  Same engine:     %s%n" +
+                "  Treads original: %s%n" +
+                "  Treads copy:     %s%n" +
+                "  Same treads:     %s%n",
+                identity(this.engine),
+                identity(copy.engine),
+                this.engine == copy.engine,
+                identity(this.treads),
+                identity(copy.treads),
+                this.treads == copy.treads
+        );
+
+        return copy;
+    } catch (CloneNotSupportedException e) {
+        throw new AssertionError("Tank must support cloning", e);
     }
-    */
+    }
+    
+    private static String identity(Object object) {
+        return object.getClass().getSimpleName()
+                + "@"
+                + Integer.toHexString(System.identityHashCode(object));
+    }
 }

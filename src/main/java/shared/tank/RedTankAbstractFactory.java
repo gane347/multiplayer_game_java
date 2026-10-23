@@ -1,28 +1,47 @@
 package shared.tank;
 
+import java.util.Map;
+
 /**
  * Concrete Abstract Factory that creates the red team's family of tanks.
  * Tank specifications are assembled by the existing tank builders; this
  * factory assigns the team identity to every product it creates.
  */
 public final class RedTankAbstractFactory implements TankAbstractFactory {
+    private final Map<String, Tank> prototypes = Map.of(
+        "light", construct(new LightTankBuilder()),
+        "medium", construct(new MediumTankBuilder()),
+        "heavy", construct(new HeavyTankBuilder())
+    );
+
     @Override
     public Tank createLightTank() {
-        return assignTeam(new LightTankBuilder().startNew().assembleBody().addParts().addWeapons().build());
+        Tank prototype = prototypes.get("light");
+        return assignTeam(prototype.clone());
     }
 
     @Override
     public Tank createMediumTank() {
-        return assignTeam(new MediumTankBuilder().startNew().assembleBody().addParts().addWeapons().build());
+        Tank prototype = prototypes.get("medium");
+        return assignTeam(prototype.clone());
     }
 
     @Override
     public Tank createHeavyTank() {
-        return assignTeam(new HeavyTankBuilder().startNew().assembleBody().addParts().addWeapons().build());
+        Tank prototype = prototypes.get("heavy");
+        return assignTeam(prototype.clone());
     }
 
     private Tank assignTeam(Tank tank) {
         tank.setFactoryTeam("red");
         return tank;
+    }
+
+    private Tank construct(TankBuilder builder) {
+        return builder.startNew()
+                .assembleBody()
+                .addParts()
+                .addWeapons()
+                .build();
     }
 }

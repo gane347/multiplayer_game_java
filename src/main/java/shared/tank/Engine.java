@@ -11,6 +11,10 @@ public interface Engine {
 
     int getHorsepower();
 
+    default Engine copy() {
+        return create(getType());
+    }
+
     default int calculateSpeed(int tankWeightTons) {
         return Math.max(1, Math.round(getHorsepower() / (tankWeightTons * 10f)));
     }
