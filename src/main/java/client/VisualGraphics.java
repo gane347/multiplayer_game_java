@@ -35,6 +35,7 @@ import shared.map.Base;
 import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
+import shared.tank.Engine;
 import shared.tank.Tank;
 
 public final class VisualGraphics extends JFrame {
@@ -55,6 +56,7 @@ public final class VisualGraphics extends JFrame {
     private final JButton blueButton = new JButton("Join Blue");
     private final JButton redButton = new JButton("Join Red");
     private final Map<String, JToggleButton> tankButtons = new LinkedHashMap<>();
+    private final Map<String, JToggleButton> engineButtons = new LinkedHashMap<>();
     private final JToggleButton readyButton = new JToggleButton("Ready");
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
     private boolean gameStarted;
@@ -160,10 +162,7 @@ public final class VisualGraphics extends JFrame {
 
         ButtonGroup tankGroup = new ButtonGroup();
         for (String type : session.getTankFactory().getTankTypes()) {
-            Tank tank = session.getTankFactory().createTank(type);
-            JToggleButton button = new JToggleButton(String.format(
-                    "<html><center><b>%s</b><br>HP %d &nbsp; Speed %d<br>%s</center></html>",
-                    capitalize(type), tank.getMaxHealth(), tank.getMovementSpeed(), tank.getCannon()));
+            JToggleButton button = new JToggleButton();
             button.addActionListener(event -> {
                 if (!session.isReady()) {
                     session.changeTank(type);
@@ -173,15 +172,42 @@ public final class VisualGraphics extends JFrame {
             tankButtons.put(type, button);
         }
 
+        ButtonGroup engineGroup = new ButtonGroup();
+        for (String type : Engine.TYPES) {
+            JToggleButton button = new JToggleButton();
+            button.addActionListener(event -> {
+                if (!session.isReady()) {
+                    session.changeEngine(type);
+                }
+            });
+            engineGroup.add(button);
+            engineButtons.put(type, button);
+        }
+
         readyButton.setFont(readyButton.getFont().deriveFont(Font.BOLD, 16f));
         readyButton.addActionListener(event -> session.setReady(readyButton.isSelected()));
 
-        JPanel choices = new JPanel(new GridLayout(3, 1, 10, 10));
+        JPanel choices = new JPanel(new GridLayout(4, 1, 10, 10));
         choices.add(lobbyRow("Team", List.of(blueButton, redButton)));
         choices.add(lobbyRow("Tank", List.copyOf(tankButtons.values())));
+        choices.add(lobbyRow("Engine", List.copyOf(engineButtons.values())));
         choices.add(lobbyRow("", List.of(readyButton)));
-        choices.setPreferredSize(new Dimension(Session.PANEL_W - 40, 230));
+        choices.setPreferredSize(new Dimension(Session.PANEL_W - 40, 310));
         waitingPanel.add(choices, BorderLayout.SOUTH);
+    }
+
+    private String tankButtonText(String tankType, Engine engine) {
+        Tank preview = session.getTankFactory().createTank(tankType);
+        preview.setEngine(engine);
+        return String.format("<html><center><b>%s</b><br>HP %d &nbsp; Speed %d<br>%s</center></html>",
+                capitalize(tankType), preview.getMaxHealth(), preview.getMovementSpeed(), preview.getCannon());
+    }
+
+    private String engineButtonText(String engineType, Tank tank) {
+        Engine engine = Engine.create(engineType);
+        return String.format("<html><center><b>%s</b><br>%d hp<br>Speed %d on a %s tank</center></html>",
+                engine.getName(), engine.getHorsepower(),
+                engine.calculateSpeed(tank.getWeight()), tank.getType());
     }
 
     private JPanel lobbyRow(String title, List<? extends JComponent> buttons) {
@@ -199,6 +225,7 @@ public final class VisualGraphics extends JFrame {
         blueButton.setEnabled(enabled);
         redButton.setEnabled(enabled);
         tankButtons.values().forEach(button -> button.setEnabled(enabled));
+        engineButtons.values().forEach(button -> button.setEnabled(enabled));
         readyButton.setEnabled(enabled);
     }
 
@@ -213,6 +240,13 @@ public final class VisualGraphics extends JFrame {
         redButton.setText("red".equals(team) ? "Red (your team)" : "Join Red");
         tankButtons.forEach((type, button) -> {
             boolean selected = type.equals(tank.getType());
+            button.setText(tankButtonText(type, tank.getEngine()));
+            button.setSelected(selected);
+            button.setEnabled(!ready || selected);
+        });
+        engineButtons.forEach((type, button) -> {
+            boolean selected = type.equals(tank.getEngine().getType());
+            button.setText(engineButtonText(type, tank));
             button.setSelected(selected);
             button.setEnabled(!ready || selected);
         });
@@ -221,10 +255,11 @@ public final class VisualGraphics extends JFrame {
         readyButton.setText(ready ? "Ready! (click to cancel)" : "Ready");
 
         String choice = team == null
-                ? "Choose a team and a tank, then press Ready."
-                : String.format("Team: %s &nbsp;|&nbsp; Tank: %s (%s, %s, %s)",
+                ? "Choose a team, a tank and an engine, then press Ready."
+                : String.format("Team: %s &nbsp;|&nbsp; Tank: %s (%s, %s, %s) &nbsp;|&nbsp; Engine: %s",
                         capitalize(team), capitalize(tank.getType()),
-                        tank.getHull(), tank.getTreads().getName(), tank.getCannon());
+                        tank.getHull(), tank.getTreads().getName(), tank.getCannon(),
+                        tank.getEngine().getName());
         statusLabel.setText("<html><center>" + choice + "<br><br>" + playersStatus() + "</center></html>");
     }
 
@@ -304,7 +339,7 @@ public final class VisualGraphics extends JFrame {
                 if (!player.ready()) {
                     continue;
                 }
-                Tank remoteTank = session.createTankForTeam(player.team(), player.tankType());
+                Tank remoteTank = session.createTankForTeam(player.team(), player.tankType(), player.engineType());
                 drawTank(graphics2D, player.x(), player.y(), player.team(),
                         remoteTank, entry.getKey(), false);
             }
@@ -313,7 +348,9 @@ public final class VisualGraphics extends JFrame {
             graphics2D.drawString("Tank: " + myTank.getType().toUpperCase(), 15, 20);
             graphics2D.drawString("HP: " + myTank.getMaxHealth(), 15, 42);
             graphics2D.drawString("Speed: " + myTank.getMovementSpeed(), 15, 64);
-            graphics2D.drawString("1: Light   2: Medium   3: Heavy", 15, 86);
+            graphics2D.drawString("Engine: " + myTank.getEngine().getName()
+                    + " (" + myTank.getEngine().getHorsepower() + " hp)", 15, 86);
+            graphics2D.drawString("1: Light   2: Medium   3: Heavy", 15, 108);
         }
 
         private void drawTank(Graphics2D graphics2D, int x, int y, String team,
@@ -330,7 +367,7 @@ public final class VisualGraphics extends JFrame {
             int labelX = x + (size - metrics.stringWidth(label)) / 2;
             graphics2D.setColor(Color.BLACK);
             graphics2D.drawString(label, labelX, y - 22);
-            String tankName = tank.getType().toUpperCase();
+            String tankName = (tank.getType() + " - " + tank.getEngine().getType()).toUpperCase();
             int typeX = x + (size - metrics.stringWidth(tankName)) / 2;
             graphics2D.drawString(tankName, typeX, y - 8);
             graphics2D.setFont(oldFont);
