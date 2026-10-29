@@ -5,7 +5,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import shared.map.Base;
 
-/** Draws the base itself; decorators add capture-state visuals. */
 public final class BasicBaseDisplay implements BaseDisplayComponent {
     @Override public void draw(Graphics2D g, Base base, String capturingTeam, double progress) {
         int x = base.getX(), y = base.getY(), w = base.getWidth(), h = base.getHeight();

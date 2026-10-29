@@ -7,11 +7,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import shared.map.Base;
 
-/**
- * Decorator that recolours the actual ground/fill of a captured base to its
- * owner's team colour. It intentionally paints over the wrapped base fill so
- * ownership is visible on the ground, not only as a banner or border.
- */
 public final class BaseGroundColorDecorator implements BaseDisplayComponent {
     private final BaseDisplayComponent wrapped;
 

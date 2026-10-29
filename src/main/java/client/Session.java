@@ -104,6 +104,10 @@ public final class Session implements shared.IObserver {
         return currentTank;
     }
 
+    public String getSelectedTankType() {
+        return selectedTankType;
+    }
+
     /** Returns the abstract factory matching the currently selected team.
      * Before a team is selected, the red factory is used for lobby previews.
      */

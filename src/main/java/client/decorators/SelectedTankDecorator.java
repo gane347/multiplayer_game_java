@@ -6,7 +6,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import shared.tank.Tank;
 
-/** Adds the selected tank type and engine below the player name. */
 public final class SelectedTankDecorator extends TankDisplayDecorator {
     public SelectedTankDecorator(TankDisplayComponent wrapped) { super(wrapped); }
     @Override public void draw(Graphics2D g, int x, int y, int size, String playerName, Tank tank) {

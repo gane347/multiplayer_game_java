@@ -7,10 +7,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import shared.map.Base;
 
-/**
- * Decorator that adds a clear ownership visual to a base after it is captured.
- * It draws a team-coloured banner and border on top of the wrapped base display.
- */
 public final class BaseOwnershipDecorator implements BaseDisplayComponent {
     private final BaseDisplayComponent wrapped;
 

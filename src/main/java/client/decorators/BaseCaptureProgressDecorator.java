@@ -5,7 +5,6 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import shared.map.Base;
 
-/** Decorator that draws a team-coloured four-second capture progress bar. */
 public final class BaseCaptureProgressDecorator implements BaseDisplayComponent {
     private final BaseDisplayComponent wrapped;
     public BaseCaptureProgressDecorator(BaseDisplayComponent wrapped) { this.wrapped = wrapped; }

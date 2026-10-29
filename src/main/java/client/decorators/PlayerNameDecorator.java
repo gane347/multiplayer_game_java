@@ -6,7 +6,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import shared.tank.Tank;
 
-/** Adds the player's name above the tank. */
 public final class PlayerNameDecorator extends TankDisplayDecorator {
     public PlayerNameDecorator(TankDisplayComponent wrapped) { super(wrapped); }
     @Override public void draw(Graphics2D g, int x, int y, int size, String playerName, Tank tank) {

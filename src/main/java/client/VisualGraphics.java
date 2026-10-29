@@ -11,6 +11,9 @@ import java.awt.GridLayout;
 import java.awt.RenderingHints;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.awt.event.ActionEvent;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
@@ -27,6 +31,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
@@ -52,6 +57,8 @@ import client.decorators.BlueScoreDecorator;
 import client.decorators.RedScoreDecorator;
 import client.decorators.BasicScoreboardDisplay;
 import client.commands.MoveTankCommand;
+import client.commands.ChangeTankCommand;
+import client.commands.UndoableCommand;
 
 
 public final class VisualGraphics extends JFrame {
@@ -65,6 +72,7 @@ public final class VisualGraphics extends JFrame {
     private final Session session;
     private final GamePanel panel = new GamePanel();
     private final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
+    private final Deque<UndoableCommand> tankCommandHistory = new ArrayDeque<>();
     private final JLabel statusLabel = new JLabel("Choose a team to join the match", SwingConstants.CENTER);
     private final JLabel eventLabel = new JLabel(" ", SwingConstants.CENTER);
     private final JPanel waitingPanel = new JPanel(new BorderLayout(12, 12));
@@ -100,13 +108,6 @@ public final class VisualGraphics extends JFrame {
             @Override
             public void keyPressed(KeyEvent event) {
                 pressedKeys.add(event.getKeyCode());
-                if (event.getKeyCode() == KeyEvent.VK_1) {
-                    session.changeTank("light");
-                } else if (event.getKeyCode() == KeyEvent.VK_2) {
-                    session.changeTank("medium");
-                } else if (event.getKeyCode() == KeyEvent.VK_3) {
-                    session.changeTank("heavy");
-                }
             }
 
             @Override
@@ -114,6 +115,12 @@ public final class VisualGraphics extends JFrame {
                 pressedKeys.remove(event.getKeyCode());
             }
         });
+        // Key bindings work even when Swing focus is on a child component,
+        // unlike handling tank selection only through the panel's KeyListener.
+        bindGameKey("select-light-tank", KeyEvent.VK_1, () -> executeTankChange("light"));
+        bindGameKey("select-medium-tank", KeyEvent.VK_2, () -> executeTankChange("medium"));
+        bindGameKey("select-heavy-tank", KeyEvent.VK_3, () -> executeTankChange("heavy"));
+        bindGameKey("undo-tank-change", KeyEvent.VK_Z, this::undoLastTankChange);
         session.setUpdateListener(this::scheduleRefresh);
         session.addConnectionObserver(new ConnectionObserver() {
             @Override
@@ -172,6 +179,42 @@ public final class VisualGraphics extends JFrame {
         refreshView();
     }
 
+    private void executeTankChange(String tankType) {
+        if (!gameStarted) {
+            return;
+        }
+        ChangeTankCommand command = new ChangeTankCommand(session, tankType);
+        command.execute();
+        // Only retain commands that actually changed the selected tank.
+        if (tankType.equals(session.getSelectedTankType()) && !tankType.equals(commandPreviousType(command))) {
+            tankCommandHistory.push(command);
+        }
+    }
+
+    /* The command exposes undo state only through its behavior; compare against
+       the selected type before executing by keeping the old value here. */
+    private String commandPreviousType(ChangeTankCommand command) {
+        return command.getPreviousTankType();
+    }
+
+    private void undoLastTankChange() {
+        if (!gameStarted || tankCommandHistory.isEmpty()) {
+            return;
+        }
+        tankCommandHistory.pop().undo();
+    }
+
+    private void bindGameKey(String actionName, int keyCode, Runnable action) {
+        panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(keyCode, 0), actionName);
+        panel.getActionMap().put(actionName, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                action.run();
+            }
+        });
+    }
+
     private void createWaitingPanel() {
         waitingPanel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
         JLabel titleLabel = new JLabel("Waiting room", SwingConstants.CENTER);
@@ -191,7 +234,7 @@ public final class VisualGraphics extends JFrame {
             JToggleButton button = new JToggleButton();
             button.addActionListener(event -> {
                 if (!session.isReady()) {
-                    session.changeTank(type);
+                    executeTankChange(type);
                 }
             });
             tankGroup.add(button);
