@@ -2,30 +2,25 @@ package shared.map;
 
 import java.awt.Color;
 
-import shared.tank.TankStats;
+import shared.tank.DefaultTerrainStrategy;
+import shared.tank.TerrainStrategy;
 
 public final class GroundObject extends MapObject {
-    private GroundObjectStrategy strategy;
+    private TerrainStrategy terrain;
     private final Color color;
 
-    public GroundObject(
-        int x, int y, int width, int height, GroundObjectStrategy strategy, Color color) {
-            
+    public GroundObject(int x, int y, int width, int height, TerrainStrategy terrain, Color color) {
         super(x, y, width, height);
-        this.strategy = strategy == null ? new DefaultTile() : strategy;
+        setTerrain(terrain);
         this.color = color;
     }
 
-    public void setStrategy(GroundObjectStrategy strategy) {
-        this.strategy = strategy == null ? new DefaultTile() : strategy;
+    public TerrainStrategy getTerrain() {
+        return terrain;
     }
 
-    public GroundObjectStrategy getStrategy() {
-        return strategy;
-    }
-
-    public void setPlayerEffects(TankStats stats) {
-        strategy.modifyStats(stats);
+    public void setTerrain(TerrainStrategy terrain) {
+        this.terrain = terrain == null ? new DefaultTerrainStrategy() : terrain;
     }
 
     @Override

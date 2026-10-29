@@ -14,7 +14,8 @@ public final class MediumTankBuilder extends TankBuilder {
 
     @Override
     public TankBuilder addParts() {
-        current().setTracks("Standard tracks", 20, 50, 2.0);
+        current().setTracks("Standard tracks", 20, 50);
+        current().setEngine(new DieselEngine());
         return this;
     }
 

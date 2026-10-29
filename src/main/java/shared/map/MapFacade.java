@@ -4,9 +4,8 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.List;
 
-import shared.tank.Tank;
-import shared.tank.TankStats;
-import shared.tank.TankStatsAdapter;
+import shared.tank.DefaultTerrainStrategy;
+import shared.tank.TerrainStrategy;
 
 public final class MapFacade {
     private final Map map = new Map();
@@ -20,25 +19,37 @@ public final class MapFacade {
         return new Point(beacon.getX(), beacon.getY());
     }
 
-    public boolean collidesWithWall(int x, int y, int size) {
-        Rectangle tankBounds = new Rectangle(x, y, size, size);
+    public void setBaseOwner(int x, int y, String owner) {
         for (MapObject object : map.getObjects()) {
-            if (object instanceof Wall && tankBounds.intersects(bounds(object))) {
+            if (object instanceof Base base && base.getX() == x && base.getY() == y) {
+                base.setTeam(owner);
+                return;
+            }
+        }
+    }
+
+    public boolean collidesWithWall(MapObject mover) {
+        for (MapObject object : map.getObjects()) {
+            if (object instanceof Wall && bounds(mover).intersects(bounds(object))) {
                 return true;
             }
         }
         return false;
     }
 
-    public TankStats getStatsAt(Tank tank, int x, int y) {
-        TankStats stats = new TankStatsAdapter(tank);
-        Rectangle tankBounds = new Rectangle(x, y, tank.getSize(), tank.getSize());
+    public boolean overlaps(MapObject first, MapObject second) {
+        return bounds(first).intersects(bounds(second));
+    }
+
+    public TerrainStrategy getTerrainAt(MapObject mover) {
+        int centerX = mover.getX() + mover.getWidth() / 2;
+        int centerY = mover.getY() + mover.getHeight() / 2;
         for (MapObject object : map.getObjects()) {
-            if (object instanceof GroundObject ground && tankBounds.intersects(bounds(ground))) {
-                ground.setPlayerEffects(stats);
+            if (object instanceof GroundObject ground && bounds(ground).contains(centerX, centerY)) {
+                return ground.getTerrain();
             }
         }
-        return stats;
+        return new DefaultTerrainStrategy();
     }
 
     private Rectangle bounds(MapObject object) {

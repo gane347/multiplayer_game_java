@@ -2,6 +2,8 @@ package shared.map;
 
 import java.awt.Color;
 
+import shared.tank.TerrainStrategy;
+
 public class NormalMapFactory implements MapObjectFactory {
 
     @Override
@@ -23,8 +25,8 @@ public class NormalMapFactory implements MapObjectFactory {
 
     @Override
     public GroundObject createGroundObject(
-        int x, int y, int width, int height, GroundObjectStrategy strategy, Color color) {
+        int x, int y, int width, int height, TerrainStrategy terrain, Color color) {
             
-        return new GroundObject(x, y, width, height, strategy, color);
+        return new GroundObject(x, y, width, height, terrain, color);
     }
 }

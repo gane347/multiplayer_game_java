@@ -19,9 +19,11 @@ import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.map.DefaultMapObjectAbstractFactory;
 import shared.map.MapFacade;
+import shared.map.MapObject;
 import shared.map.MapObjectAbstractFactory;
+import shared.map.TankMapObjectAdapter;
+import shared.tank.Engine;
 import shared.tank.Tank;
-import shared.tank.TankStats;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
 import shared.tank.BlueTankAbstractFactory;
@@ -38,7 +40,7 @@ public final class Session implements shared.IObserver {
         private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
-    private static final Pattern OPACITY_PATTERN = Pattern.compile("\"opacity\"\\s*:\\s*([0-9.]+)");
+    private static final Pattern ENGINE_PATTERN = Pattern.compile("\"engine\"\\s*:\\s*\"([^\"]+)\"");
 
     private final static Session instance = new Session();
 
@@ -50,13 +52,13 @@ public final class Session implements shared.IObserver {
     private volatile String selectedTankType = "medium";
     private volatile String selectedEngineType = "diesel";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
-    private volatile TankStats currentStats;
     private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
     private String playerId;
     private final Map<String, PlayerState> otherPlayers = new ConcurrentHashMap<>();
+    private final Map<String, Tank> otherTanks = new ConcurrentHashMap<>();
     private volatile double myX = 100;
     private volatile double myY = 100;
     private volatile String team;
@@ -105,8 +107,8 @@ public final class Session implements shared.IObserver {
         return currentTank;
     }
 
-    public TankStats getCurrentStats() {
-        return currentStats;
+    public String getSelectedTankType() {
+        return selectedTankType;
     }
 
     /** Returns the abstract factory matching the currently selected team.
@@ -146,6 +148,8 @@ public final class Session implements shared.IObserver {
         if (!getTankFactory().getTankTypes().contains(tankType)) {
             return;
         }
+        selectedTankType = tankType;
+        currentTank = buildSelectedTank();
         applyGroundEffects();
         sendPosition();
         checkArtifactPickup();
@@ -158,6 +162,7 @@ public final class Session implements shared.IObserver {
         }
         selectedEngineType = engineType;
         currentTank = buildSelectedTank();
+        applyGroundEffects();
         sendPosition();
         updateListener.run();
     }
@@ -197,7 +202,7 @@ public final class Session implements shared.IObserver {
 
     /** Shared client-side map state used by both game logic and rendering. */
     public List<MapObject> getMapObjects() {
-        return map.getObjects();
+        return mapFacade.getObjects();
     }
 
     public void chooseTeam(String selectedTeam) {
@@ -206,7 +211,7 @@ public final class Session implements shared.IObserver {
         }
         team = selectedTeam;
         // Re-create the selected tank from the team's concrete abstract factory.
-        currentTank = getTankFactory().createTank(selectedTankType);
+        currentTank = buildSelectedTank();
         Point spawn = mapFacade.getSpawnPoint(selectedTeam);
         myX = spawn.x;
         myY = spawn.y;
@@ -228,14 +233,14 @@ public final class Session implements shared.IObserver {
         }
 
         int size = currentTank.getSize();
-        double step = currentStats.getMovementSpeed();
+        double step = currentTank.getCurrentSpeed();
         double nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
         double nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
 
-        if (!mapFacade.collidesWithWall((int) Math.round(nextX), getMyY(), size)) {
+        if (canMoveTo((int) Math.round(nextX), getMyY())) {
             myX = nextX;
         }
-        if (!mapFacade.collidesWithWall(getMyX(), (int) Math.round(nextY), size)) {
+        if (canMoveTo(getMyX(), (int) Math.round(nextY))) {
             myY = nextY;
         }
         applyGroundEffects();
@@ -259,8 +264,37 @@ public final class Session implements shared.IObserver {
         }
     }
 
+    private boolean canMoveTo(int x, int y) {
+        MapObject next = new TankMapObjectAdapter(currentTank, x, y);
+        return !mapFacade.collidesWithWall(next) && !collidesWithOtherTank(next);
+    }
+
+    private boolean collidesWithOtherTank(MapObject next) {
+        MapObject current = new TankMapObjectAdapter(currentTank, getMyX(), getMyY());
+        for (PlayerState player : otherPlayers.values()) {
+            if (!player.ready() || player.team() == null) {
+                continue;
+            }
+            MapObject other = new TankMapObjectAdapter(tankFor(player), player.x(), player.y());
+            if (mapFacade.overlaps(next, other) && !mapFacade.overlaps(current, other)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Tank tankFor(PlayerState player) {
+        String key = player.team() + ":" + player.tankType() + ":" + player.engineType();
+        return otherTanks.computeIfAbsent(key,
+                ignored -> createTankForTeam(player.team(), player.tankType(), player.engineType()));
+    }
+
     private void applyGroundEffects() {
-        currentStats = mapFacade.getStatsAt(currentTank, getMyX(), getMyY());
+        applyTerrain(currentTank, getMyX(), getMyY());
+    }
+
+    public void applyTerrain(Tank tank, int x, int y) {
+        tank.setTerrainStrategy(mapFacade.getTerrainAt(new TankMapObjectAdapter(tank, x, y)));
     }
 
     private void connect(String serverUri) {
@@ -305,9 +339,9 @@ public final class Session implements shared.IObserver {
     }
 
     private void sendPosition() {
-        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"ready\":%b,\"opacity\":%s}",
-                playerId, getMyX(), getMyY(), team == null ? "" : team, currentTank.getType(), ready,
-                currentStats.getOpacity()));
+        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"engine\":\"%s\",\"ready\":%b}",
+                playerId, getMyX(), getMyY(), team == null ? "" : team, currentTank.getType(),
+                currentTank.getEngine().getType(), ready));
     }
 
     private void sendTeamSelection() {
@@ -357,7 +391,7 @@ public final class Session implements shared.IObserver {
             Matcher positionMatcher = POSITION_PATTERN.matcher(message);
             Matcher tankMatcher = TANK_PATTERN.matcher(message);
             Matcher readyMatcher = READY_PATTERN.matcher(message);
-            Matcher opacityMatcher = OPACITY_PATTERN.matcher(message);
+            Matcher engineMatcher = ENGINE_PATTERN.matcher(message);
             String remoteTeam = teamMatcher.find() ? teamMatcher.group(1) : previous == null ? null : previous.team();
             boolean hasPosition = positionMatcher.find();
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
@@ -369,10 +403,11 @@ public final class Session implements shared.IObserver {
             boolean remoteReady = readyMatcher.find()
                     ? Boolean.parseBoolean(readyMatcher.group(1))
                     : previous != null && previous.ready();
-            float remoteOpacity = opacityMatcher.find()
-                    ? Float.parseFloat(opacityMatcher.group(1))
-                    : previous == null ? 1f : previous.opacity();
-            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteReady, remoteOpacity));
+            String remoteEngine = engineMatcher.find() ? engineMatcher.group(1) : previous == null ? "diesel" : previous.engineType();
+            if (!Engine.TYPES.contains(remoteEngine)) {
+                remoteEngine = "diesel";
+            }
+            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteEngine, remoteReady));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
             }
@@ -416,12 +451,7 @@ public final class Session implements shared.IObserver {
                 int bx = Integer.parseInt(xm.group(1));
                 int by = Integer.parseInt(ym.group(1));
                 String owner = ownerMatcher.group(1);
-                for (MapObject object : map.getObjects()) {
-                    if (object instanceof shared.map.Base base && base.getX() == bx && base.getY() == by) {
-                        base.setTeam("neutral".equals(owner) ? null : owner);
-                        break;
-                    }
-                }
+                mapFacade.setBaseOwner(bx, by, "neutral".equals(owner) ? null : owner);
             }
         }
         updateListener.run();
@@ -464,6 +494,6 @@ public final class Session implements shared.IObserver {
         return Math.max(min, Math.min(max, value));
     }
 
-    public record PlayerState(int x, int y, String team, String tankType, boolean ready, float opacity) {
+    public record PlayerState(int x, int y, String team, String tankType, String engineType, boolean ready) {
     }
 }

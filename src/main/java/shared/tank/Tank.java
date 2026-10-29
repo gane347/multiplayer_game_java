@@ -3,20 +3,21 @@ package shared.tank;
 import java.awt.Color;
 
 public abstract class Tank implements Cloneable {
+    private static final double MIN_SPEED = 0.1;
+
     private String hull;
     private int maxHealth;
     private int size;
     private Treads treads;
-    private double movementSpeed;
     private String cannon;
     private String factoryTeam;
     private Engine engine;
+    private TerrainStrategy terrainStrategy = new DefaultTerrainStrategy();
 
     protected Tank() {
     }
 
     public int getMaxHealth() { return maxHealth; }
-    public double getMovementSpeed() { return movementSpeed; }
     public int getSize() { return size; }
     public String getHull() { return hull; }
     public Treads getTreads() { return treads; }
@@ -30,6 +31,20 @@ public abstract class Tank implements Cloneable {
     }
 
     public Engine getEngine() { return engine; }
+
+    public TerrainStrategy getTerrainStrategy() { return terrainStrategy; }
+
+    public void setTerrainStrategy(TerrainStrategy terrainStrategy) {
+        this.terrainStrategy = terrainStrategy == null ? new DefaultTerrainStrategy() : terrainStrategy;
+    }
+
+    public double getCurrentSpeed() {
+        return Math.max(MIN_SPEED, terrainStrategy.calculateSpeed(getMovementSpeed()));
+    }
+
+    public float getOpacity() {
+        return terrainStrategy.getOpacity();
+    }
 
     public void setEngine(Engine engine) {
         if (engine == null) {
@@ -54,7 +69,7 @@ public abstract class Tank implements Cloneable {
         this.size = size;
     }
 
-    void setTracks(String name, int length, int width, double movementSpeed) {
+    void setTracks(String name, int length, int width) {
         this.treads = new Treads(name, length, width);
     }
 
