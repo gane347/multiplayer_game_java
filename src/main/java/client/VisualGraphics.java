@@ -51,6 +51,7 @@ import client.decorators.BasicTankDisplay;
 import client.decorators.BlueScoreDecorator;
 import client.decorators.RedScoreDecorator;
 import client.decorators.BasicScoreboardDisplay;
+import client.commands.MoveTankCommand;
 
 
 public final class VisualGraphics extends JFrame {
@@ -153,11 +154,15 @@ public final class VisualGraphics extends JFrame {
 
         Timer movementTimer = new Timer(16, event -> {
             if (gameStarted) {
-                session.move(
+                // Input handling creates a command; the command delegates the
+                // movement action to the session.
+                new MoveTankCommand(
+                        session,
                         pressedKeys.contains(KeyEvent.VK_UP) || pressedKeys.contains(KeyEvent.VK_W),
                         pressedKeys.contains(KeyEvent.VK_DOWN) || pressedKeys.contains(KeyEvent.VK_S),
                         pressedKeys.contains(KeyEvent.VK_LEFT) || pressedKeys.contains(KeyEvent.VK_A),
-                        pressedKeys.contains(KeyEvent.VK_RIGHT) || pressedKeys.contains(KeyEvent.VK_D));
+                        pressedKeys.contains(KeyEvent.VK_RIGHT) || pressedKeys.contains(KeyEvent.VK_D)
+                ).execute();
             }
         });
         movementTimer.start();
