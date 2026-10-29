@@ -15,6 +15,11 @@ public final class Map {
         int beaconSize = 38;
 
         objects = List.of(
+                factory.createObject("water", 330, 240, 140, 110, null),
+                factory.createObject("mud", 160, 110, 130, 80, null),
+                factory.createObject("bush", 520, 120, 90, 90, null),
+                factory.createObject("bush", 120, 430, 80, 80, null),
+                factory.createObject("ice", 590, 460, 150, 90, null),
                 factory.createObject("wall", 0, 0, mapWidth, wallThickness, null),
                 factory.createObject("wall", 0, mapHeight - wallThickness, mapWidth, wallThickness, null),
                 factory.createObject("wall", 0, 0, wallThickness, mapHeight, null),

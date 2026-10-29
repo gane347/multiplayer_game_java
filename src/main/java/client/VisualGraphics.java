@@ -1,7 +1,9 @@
 package client;
 
+import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Composite;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -37,29 +39,14 @@ import javax.swing.Timer;
 
 import shared.artifact.Artifact;
 import shared.map.Base;
+import shared.map.GroundObject;
+import shared.map.MapFacade;
 import shared.map.MapObject;
 import shared.map.RespawnBeacon;
 import shared.map.Wall;
 import shared.tank.Engine;
 import shared.tank.Tank;
-
-import client.decorators.BasicBaseDisplay;
-import client.decorators.BaseGroundColorDecorator;
-import client.decorators.BaseOwnershipDecorator;
-import client.decorators.BaseCaptureProgressDecorator;
-import client.decorators.TankDisplayComponent;
-import client.decorators.BaseDisplayComponent;
-import client.decorators.ScoreboardComponent;
-import client.decorators.SelectedTankDecorator;
-import client.decorators.PlayerNameDecorator;
-import client.decorators.BasicTankDisplay;
-import client.decorators.BlueScoreDecorator;
-import client.decorators.RedScoreDecorator;
-import client.decorators.BasicScoreboardDisplay;
-import client.commands.MoveTankCommand;
-import client.commands.ChangeTankCommand;
-import client.commands.UndoableCommand;
-
+import shared.tank.TankStats;
 
 public final class VisualGraphics extends JFrame {
     private static final Color BLUE = new Color(55, 125, 235);
@@ -70,6 +57,7 @@ public final class VisualGraphics extends JFrame {
     private static final Color LIGHT_RED = new Color(255, 130, 130);
 
     private final Session session;
+    private final MapFacade map = new MapFacade();
     private final GamePanel panel = new GamePanel();
     private final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
     private final Deque<UndoableCommand> tankCommandHistory = new ArrayDeque<>();
@@ -231,7 +219,10 @@ public final class VisualGraphics extends JFrame {
 
         ButtonGroup tankGroup = new ButtonGroup();
         for (String type : session.getTankFactory().getTankTypes()) {
-            JToggleButton button = new JToggleButton();
+            Tank tank = session.getTankFactory().createTank(type);
+            JToggleButton button = new JToggleButton(String.format(
+                    "<html><center><b>%s</b><br>HP %d &nbsp; Speed %.1f<br>%s</center></html>",
+                    capitalize(type), tank.getMaxHealth(), tank.getMovementSpeed(), tank.getCannon()));
             button.addActionListener(event -> {
                 if (!session.isReady()) {
                     executeTankChange(type);
@@ -401,26 +392,30 @@ public final class VisualGraphics extends JFrame {
             scoreboard.draw(graphics2D, session.getRedScore(), session.getBlueScore());
 
             Tank myTank = session.getCurrentTank();
+            TankStats myStats = session.getCurrentStats();
+            Composite oldComposite = graphics2D.getComposite();
+            graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, myStats.getOpacity()));
             drawTank(graphics2D, session.getMyX(), session.getMyY(),
                     session.getTeam(), myTank, session.getPlayerId() + " (you)", true);
+            graphics2D.setComposite(oldComposite);
 
             for (Map.Entry<String, Session.PlayerState> entry : session.getOtherPlayers().entrySet()) {
                 Session.PlayerState player = entry.getValue();
                 if (!player.ready()) {
                     continue;
                 }
-                Tank remoteTank = session.createTankForTeam(player.team(), player.tankType(), player.engineType());
+                Tank remoteTank = session.createTankForTeam(player.team(), player.tankType());
+                graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, player.opacity()));
                 drawTank(graphics2D, player.x(), player.y(), player.team(),
                         remoteTank, entry.getKey(), false);
+                graphics2D.setComposite(oldComposite);
             }
 
             graphics2D.setColor(Color.BLACK);
             graphics2D.drawString("Tank: " + myTank.getType().toUpperCase(), 15, 20);
             graphics2D.drawString("HP: " + myTank.getMaxHealth(), 15, 42);
-            graphics2D.drawString("Speed: " + myTank.getMovementSpeed(), 15, 64);
-            graphics2D.drawString("Engine: " + myTank.getEngine().getName()
-                    + " (" + myTank.getEngine().getHorsepower() + " hp)", 15, 86);
-            graphics2D.drawString("1: Light   2: Medium   3: Heavy", 15, 108);
+            graphics2D.drawString(String.format("Speed: %.1f", myStats.getMovementSpeed()), 15, 64);
+            graphics2D.drawString("1: Light   2: Medium   3: Heavy", 15, 86);
         }
 
         private void drawTank(Graphics2D graphics2D, int x, int y, String team,
@@ -447,7 +442,9 @@ public final class VisualGraphics extends JFrame {
         private void drawMap(Graphics2D graphics2D) {
             for (MapObject object : session.getMapObjects()) {
                 graphics2D.setColor(object.getColor());
-                if (object instanceof Wall) {
+                if (object instanceof GroundObject) {
+                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
+                } else if (object instanceof Wall) {
                     graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
                 } else if (object instanceof RespawnBeacon) {
                     graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());

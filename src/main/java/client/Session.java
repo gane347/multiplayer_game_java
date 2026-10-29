@@ -1,5 +1,6 @@
 package client;
 
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.net.URI;
 import java.util.HashMap;
@@ -17,12 +18,10 @@ import org.java_websocket.handshake.ServerHandshake;
 import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.map.DefaultMapObjectAbstractFactory;
+import shared.map.MapFacade;
 import shared.map.MapObjectAbstractFactory;
-import shared.map.MapObject;
-import shared.map.RespawnBeacon;
-import shared.map.Wall;
-import shared.tank.Engine;
 import shared.tank.Tank;
+import shared.tank.TankStats;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
 import shared.tank.BlueTankAbstractFactory;
@@ -39,11 +38,11 @@ public final class Session implements shared.IObserver {
         private static final Pattern KIND_PATTERN = Pattern.compile("\"kind\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
-    private static final Pattern ENGINE_PATTERN = Pattern.compile("\"engine\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern OPACITY_PATTERN = Pattern.compile("\"opacity\"\\s*:\\s*([0-9.]+)");
 
     private final static Session instance = new Session();
 
-    private final shared.map.Map map = new shared.map.Map();
+    private final MapFacade mapFacade = new MapFacade();
     private final MapObjectAbstractFactory factories = new DefaultMapObjectAbstractFactory();
     private final ArtifactFactory artifactFactory = factories.createArtifactFactory();
     private final TankAbstractFactory redTankFactory = new RedTankAbstractFactory();
@@ -51,14 +50,15 @@ public final class Session implements shared.IObserver {
     private volatile String selectedTankType = "medium";
     private volatile String selectedEngineType = "diesel";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
+    private volatile TankStats currentStats;
     private volatile boolean ready;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
     private String playerId;
     private final Map<String, PlayerState> otherPlayers = new ConcurrentHashMap<>();
-    private volatile int myX = 100;
-    private volatile int myY = 100;
+    private volatile double myX = 100;
+    private volatile double myY = 100;
     private volatile String team;
     private volatile boolean usernameTaken;
     private volatile int redScore;
@@ -70,6 +70,7 @@ public final class Session implements shared.IObserver {
     private WebSocketClient wsClient;
 
     private Session() {
+        applyGroundEffects();
     }
 
     public void setup(String playerId, String serverUri) {
@@ -86,11 +87,11 @@ public final class Session implements shared.IObserver {
     }
 
     public int getMyX() {
-        return myX;
+        return (int) Math.round(myX);
     }
 
     public int getMyY() {
-        return myY;
+        return (int) Math.round(myY);
     }
 
     public String getTeam() {
@@ -104,8 +105,8 @@ public final class Session implements shared.IObserver {
         return currentTank;
     }
 
-    public String getSelectedTankType() {
-        return selectedTankType;
+    public TankStats getCurrentStats() {
+        return currentStats;
     }
 
     /** Returns the abstract factory matching the currently selected team.
@@ -145,8 +146,7 @@ public final class Session implements shared.IObserver {
         if (!getTankFactory().getTankTypes().contains(tankType)) {
             return;
         }
-        selectedTankType = tankType;
-        currentTank = buildSelectedTank();
+        applyGroundEffects();
         sendPosition();
         checkArtifactPickup();
         updateListener.run();
@@ -206,10 +206,11 @@ public final class Session implements shared.IObserver {
         }
         team = selectedTeam;
         // Re-create the selected tank from the team's concrete abstract factory.
-        currentTank = buildSelectedTank();
-        RespawnBeacon beacon = map.getRespawnBeacon(selectedTeam);
-        myX = beacon.getX();
-        myY = beacon.getY();
+        currentTank = getTankFactory().createTank(selectedTankType);
+        Point spawn = mapFacade.getSpawnPoint(selectedTeam);
+        myX = spawn.x;
+        myY = spawn.y;
+        applyGroundEffects();
         sendTeamSelection();
         sendPosition();
         updateListener.run();
@@ -227,16 +228,17 @@ public final class Session implements shared.IObserver {
         }
 
         int size = currentTank.getSize();
-        int step = currentTank.getMovementSpeed();
-        int nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
-        int nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
+        double step = currentStats.getMovementSpeed();
+        double nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
+        double nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
 
-        if (!collidesWithWall(nextX, myY, size)) {
+        if (!mapFacade.collidesWithWall((int) Math.round(nextX), getMyY(), size)) {
             myX = nextX;
         }
-        if (!collidesWithWall(myX, nextY, size)) {
+        if (!mapFacade.collidesWithWall(getMyX(), (int) Math.round(nextY), size)) {
             myY = nextY;
         }
+        applyGroundEffects();
         sendPosition();
         checkArtifactPickup();
         updateListener.run();
@@ -246,7 +248,7 @@ public final class Session implements shared.IObserver {
         if (team == null) {
             return;
         }
-        Rectangle playerBounds = new Rectangle(myX, myY, currentTank.getSize(), currentTank.getSize());
+        Rectangle playerBounds = new Rectangle(getMyX(), getMyY(), currentTank.getSize(), currentTank.getSize());
         for (Artifact artifact : artifacts.values()) {
             Rectangle artifactBounds = new Rectangle(
                     artifact.getX(), artifact.getY(), artifact.getWidth(), artifact.getHeight());
@@ -257,18 +259,8 @@ public final class Session implements shared.IObserver {
         }
     }
 
-    private boolean collidesWithWall(int x, int y, int size) {
-        Rectangle playerBounds = new Rectangle(x, y, size, size);
-        for (MapObject object : map.getObjects()) {
-            if (object instanceof Wall wall) {
-                Rectangle wallBounds = new Rectangle(
-                        wall.getX(), wall.getY(), wall.getWidth(), wall.getHeight());
-                if (playerBounds.intersects(wallBounds)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+    private void applyGroundEffects() {
+        currentStats = mapFacade.getStatsAt(currentTank, getMyX(), getMyY());
     }
 
     private void connect(String serverUri) {
@@ -313,9 +305,9 @@ public final class Session implements shared.IObserver {
     }
 
     private void sendPosition() {
-        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"engine\":\"%s\",\"ready\":%b}",
-                playerId, myX, myY, team == null ? "" : team, currentTank.getType(),
-                currentTank.getEngine().getType(), ready));
+        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"ready\":%b,\"opacity\":%s}",
+                playerId, getMyX(), getMyY(), team == null ? "" : team, currentTank.getType(), ready,
+                currentStats.getOpacity()));
     }
 
     private void sendTeamSelection() {
@@ -365,7 +357,7 @@ public final class Session implements shared.IObserver {
             Matcher positionMatcher = POSITION_PATTERN.matcher(message);
             Matcher tankMatcher = TANK_PATTERN.matcher(message);
             Matcher readyMatcher = READY_PATTERN.matcher(message);
-            Matcher engineMatcher = ENGINE_PATTERN.matcher(message);
+            Matcher opacityMatcher = OPACITY_PATTERN.matcher(message);
             String remoteTeam = teamMatcher.find() ? teamMatcher.group(1) : previous == null ? null : previous.team();
             boolean hasPosition = positionMatcher.find();
             int remoteX = hasPosition ? Integer.parseInt(positionMatcher.group(1)) : previous == null ? 100 : previous.x();
@@ -377,11 +369,10 @@ public final class Session implements shared.IObserver {
             boolean remoteReady = readyMatcher.find()
                     ? Boolean.parseBoolean(readyMatcher.group(1))
                     : previous != null && previous.ready();
-            String remoteEngine = engineMatcher.find() ? engineMatcher.group(1) : previous == null ? "diesel" : previous.engineType();
-            if (!Engine.TYPES.contains(remoteEngine)) {
-                remoteEngine = "diesel";
-            }
-            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteEngine, remoteReady));
+            float remoteOpacity = opacityMatcher.find()
+                    ? Float.parseFloat(opacityMatcher.group(1))
+                    : previous == null ? 1f : previous.opacity();
+            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteReady, remoteOpacity));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
             }
@@ -469,10 +460,10 @@ public final class Session implements shared.IObserver {
         updateListener.run();
     }
 
-    private int clamp(int value, int min, int max) {
+    private double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }
 
-    public record PlayerState(int x, int y, String team, String tankType, String engineType, boolean ready) {
+    public record PlayerState(int x, int y, String team, String tankType, boolean ready, float opacity) {
     }
 }
