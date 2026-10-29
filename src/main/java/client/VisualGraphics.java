@@ -38,6 +38,21 @@ import shared.map.Wall;
 import shared.tank.Engine;
 import shared.tank.Tank;
 
+import client.decorators.BasicBaseDisplay;
+import client.decorators.BaseGroundColorDecorator;
+import client.decorators.BaseOwnershipDecorator;
+import client.decorators.BaseCaptureProgressDecorator;
+import client.decorators.TankDisplayComponent;
+import client.decorators.BaseDisplayComponent;
+import client.decorators.ScoreboardComponent;
+import client.decorators.SelectedTankDecorator;
+import client.decorators.PlayerNameDecorator;
+import client.decorators.BasicTankDisplay;
+import client.decorators.BlueScoreDecorator;
+import client.decorators.RedScoreDecorator;
+import client.decorators.BasicScoreboardDisplay;
+
+
 public final class VisualGraphics extends JFrame {
     private static final Color BLUE = new Color(55, 125, 235);
     private static final Color DARK_BLUE = new Color(20, 70, 160);
@@ -47,7 +62,6 @@ public final class VisualGraphics extends JFrame {
     private static final Color LIGHT_RED = new Color(255, 130, 130);
 
     private final Session session;
-    private final shared.map.Map map = new shared.map.Map();
     private final GamePanel panel = new GamePanel();
     private final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
     private final JLabel statusLabel = new JLabel("Choose a team to join the match", SwingConstants.CENTER);
@@ -60,6 +74,13 @@ public final class VisualGraphics extends JFrame {
     private final JToggleButton readyButton = new JToggleButton("Ready");
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
     private boolean gameStarted;
+    private final TankDisplayComponent tankDisplay = new SelectedTankDecorator(
+            new PlayerNameDecorator(new BasicTankDisplay()));
+    private final BaseDisplayComponent baseDisplay = new BaseCaptureProgressDecorator(
+            new BaseOwnershipDecorator(
+                    new BaseGroundColorDecorator(new BasicBaseDisplay())));
+    private final ScoreboardComponent scoreboard = new BlueScoreDecorator(
+            new RedScoreDecorator(new BasicScoreboardDisplay()));
 
     public VisualGraphics(Session session) {
         this.session = session;
@@ -329,6 +350,7 @@ public final class VisualGraphics extends JFrame {
 
             drawMap(graphics2D);
             drawArtifacts(graphics2D);
+            scoreboard.draw(graphics2D, session.getRedScore(), session.getBlueScore());
 
             Tank myTank = session.getCurrentTank();
             drawTank(graphics2D, session.getMyX(), session.getMyY(),
@@ -360,17 +382,7 @@ public final class VisualGraphics extends JFrame {
             graphics2D.fillRect(x, y, size, size);
             graphics2D.setColor(Color.BLACK);
             graphics2D.drawRect(x, y, size, size);
-            Font oldFont = graphics2D.getFont();
-            Font labelFont = oldFont.deriveFont(Font.PLAIN, 12f);
-            graphics2D.setFont(labelFont);
-            FontMetrics metrics = graphics2D.getFontMetrics();
-            int labelX = x + (size - metrics.stringWidth(label)) / 2;
-            graphics2D.setColor(Color.BLACK);
-            graphics2D.drawString(label, labelX, y - 22);
-            String tankName = (tank.getType() + " - " + tank.getEngine().getType()).toUpperCase();
-            int typeX = x + (size - metrics.stringWidth(tankName)) / 2;
-            graphics2D.drawString(tankName, typeX, y - 8);
-            graphics2D.setFont(oldFont);
+            tankDisplay.draw(graphics2D, x, y, size, label, tank);
         }
 
         private void drawArtifacts(Graphics2D graphics2D) {
@@ -385,7 +397,7 @@ public final class VisualGraphics extends JFrame {
         }
 
         private void drawMap(Graphics2D graphics2D) {
-            for (MapObject object : map.getObjects()) {
+            for (MapObject object : session.getMapObjects()) {
                 graphics2D.setColor(object.getColor());
                 if (object instanceof Wall) {
                     graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
@@ -396,14 +408,9 @@ public final class VisualGraphics extends JFrame {
                     graphics2D.drawString("B", object.getX() + object.getWidth() / 2 - 4,
                             object.getY() + object.getHeight() / 2 + 5);
                 } else if (object instanceof Base base) {
-                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
-                    graphics2D.setColor(Color.WHITE);
-                    graphics2D.drawRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
-                    String baseName = base.getTeam() == null ? "-" : base.getTeam();
-                    FontMetrics metrics = graphics2D.getFontMetrics();
-                    int textX = object.getX() + (object.getWidth() - metrics.stringWidth(baseName)) / 2;
-                    int textY = object.getY() + (object.getHeight() + metrics.getAscent()) / 2 - 2;
-                    graphics2D.drawString(baseName, textX, textY);
+                    Session.BaseCaptureState state = session.getBaseCaptureState(base.getX(), base.getY());
+                    baseDisplay.draw(graphics2D, base, state == null ? null : state.team(),
+                            state == null ? 0.0 : state.progress());
                 }
             }
         }

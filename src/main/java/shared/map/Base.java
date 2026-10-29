@@ -3,7 +3,7 @@ package shared.map;
 import java.awt.Color;
 
 public final class Base extends MapObject {
-    private final String team;
+    private volatile String team;
 
     public Base(int x, int y, int size, String team) {
         this(x, y, size, size, team);
@@ -16,6 +16,10 @@ public final class Base extends MapObject {
 
     public String getTeam() {
         return team;
+    }
+
+    public void setTeam(String team) {
+        this.team = team;
     }
 
     @Override

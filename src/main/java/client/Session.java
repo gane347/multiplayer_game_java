@@ -61,6 +61,11 @@ public final class Session implements shared.IObserver {
     private volatile int myY = 100;
     private volatile String team;
     private volatile boolean usernameTaken;
+    private volatile int redScore;
+    private volatile int blueScore;
+    public record BaseCaptureState(String team, double progress) {}
+    private final Map<String, BaseCaptureState> baseCaptureStates = new ConcurrentHashMap<>();
+    public BaseCaptureState getBaseCaptureState(int x, int y) { return baseCaptureStates.get(x + ":" + y); }
     private volatile Runnable updateListener = () -> { };
     private WebSocketClient wsClient;
 
@@ -91,6 +96,9 @@ public final class Session implements shared.IObserver {
     public String getTeam() {
         return team;
     }
+
+    public int getRedScore() { return redScore; }
+    public int getBlueScore() { return blueScore; }
 
     public Tank getCurrentTank() {
         return currentTank;
@@ -181,6 +189,11 @@ public final class Session implements shared.IObserver {
 
     public List<Artifact> getArtifacts() {
         return List.copyOf(artifacts.values());
+    }
+
+    /** Shared client-side map state used by both game logic and rendering. */
+    public List<MapObject> getMapObjects() {
+        return map.getObjects();
     }
 
     public void chooseTeam(String selectedTeam) {
@@ -312,6 +325,14 @@ public final class Session implements shared.IObserver {
     }
 
     private void handleIncoming(String message) {
+        if (message.contains("\"type\":\"baseCaptureProgress\"")) {
+            handleCaptureProgress(message);
+            return;
+        }
+        if (message.contains("\"type\":\"baseState\"") || message.contains("\"type\":\"scoreUpdate\"")) {
+            handleBaseOrScoreUpdate(message);
+            return;
+        }
         if (message.contains("\"type\":\"artifactSpawn\"")) {
             handleArtifactSpawn(message);
             return;
@@ -359,6 +380,53 @@ public final class Session implements shared.IObserver {
             otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteEngine, remoteReady));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
+            }
+        }
+        updateListener.run();
+    }
+
+
+    private static final Pattern CAPTURE_TEAM_PATTERN = Pattern.compile("\"team\"\\s*:\\s*\"(red|blue|none)\"");
+    private static final Pattern CAPTURE_PROGRESS_PATTERN = Pattern.compile("\"progress\"\\s*:\\s*([0-9.]+)");
+    private void handleCaptureProgress(String message) {
+        Matcher xm = BASE_X_PATTERN.matcher(message), ym = BASE_Y_PATTERN.matcher(message);
+        Matcher tm = CAPTURE_TEAM_PATTERN.matcher(message), pm = CAPTURE_PROGRESS_PATTERN.matcher(message);
+        if (xm.find() && ym.find() && tm.find() && pm.find()) {
+            String team = tm.group(1);
+            double progress = Double.parseDouble(pm.group(1));
+            String key = Integer.parseInt(xm.group(1)) + ":" + Integer.parseInt(ym.group(1));
+            if ("none".equals(team) || progress <= 0) baseCaptureStates.remove(key);
+            else baseCaptureStates.put(key, new BaseCaptureState(team, progress));
+            updateListener.run();
+        }
+    }
+
+    private static final Pattern SCORE_PATTERN = Pattern.compile("\"(redScore|blueScore)\"\\s*:\\s*(\\d+)");
+    private static final Pattern BASE_X_PATTERN = Pattern.compile("\"baseX\"\\s*:\\s*(-?\\d+)");
+    private static final Pattern BASE_Y_PATTERN = Pattern.compile("\"baseY\"\\s*:\\s*(-?\\d+)");
+    private static final Pattern OWNER_PATTERN = Pattern.compile("\"owner\"\\s*:\\s*\"(red|blue|neutral)\"");
+
+    private void handleBaseOrScoreUpdate(String message) {
+        Matcher scores = SCORE_PATTERN.matcher(message);
+        while (scores.find()) {
+            int value = Integer.parseInt(scores.group(2));
+            if (scores.group(1).equals("redScore")) redScore = value;
+            else blueScore = value;
+        }
+        if (message.contains("\"type\":\"baseState\"")) {
+            Matcher xm = BASE_X_PATTERN.matcher(message);
+            Matcher ym = BASE_Y_PATTERN.matcher(message);
+            Matcher ownerMatcher = OWNER_PATTERN.matcher(message);
+            if (xm.find() && ym.find() && ownerMatcher.find()) {
+                int bx = Integer.parseInt(xm.group(1));
+                int by = Integer.parseInt(ym.group(1));
+                String owner = ownerMatcher.group(1);
+                for (MapObject object : map.getObjects()) {
+                    if (object instanceof shared.map.Base base && base.getX() == bx && base.getY() == by) {
+                        base.setTeam("neutral".equals(owner) ? null : owner);
+                        break;
+                    }
+                }
             }
         }
         updateListener.run();

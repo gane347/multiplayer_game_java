@@ -22,6 +22,7 @@ import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.artifact.DefaultArtifactFactory;
 import shared.map.MapObject;
+import shared.map.Base;
 
 /**
  * Minimal WebSocket relay server.
@@ -52,15 +53,38 @@ public class Server extends WebSocketServer implements ISubject {
 
     private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
+    private final shared.map.Map gameMap = new shared.map.Map();
+    private final Map<String, Integer> teamScores = new ConcurrentHashMap<>();
+    private static final long CAPTURE_DURATION_NANOS = TimeUnit.SECONDS.toNanos(4);
+    private final Map<String, CaptureProgress> captureProgress = new ConcurrentHashMap<>();
+
+    private static final class CaptureProgress {
+        String team;
+        long startedAtNanos;
+        CaptureProgress(String team, long startedAtNanos) {
+            this.team = team;
+            this.startedAtNanos = startedAtNanos;
+        }
+    }
+    private static final Pattern X_PATTERN = Pattern.compile("\"x\"\\s*:\\s*(-?\\d+)");
+    private static final Pattern Y_PATTERN = Pattern.compile("\"y\"\\s*:\\s*(-?\\d+)");
+    private static final Pattern TEAM_PATTERN = Pattern.compile("\"team\"\s*:\s*\"(red|blue)\"");
     private final Random random = new Random();
     private final ScheduledExecutorService artifactSpawner = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "artifact-spawner");
         thread.setDaemon(true);
         return thread;
     });
+    private final ScheduledExecutorService captureTicker = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "base-capture-ticker");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public Server(int port) {
         super(new InetSocketAddress(port));
+        teamScores.put("red", 0);
+        teamScores.put("blue", 0);
     }
 
     @Override
@@ -132,6 +156,8 @@ public class Server extends WebSocketServer implements ISubject {
                 for (Artifact artifact : artifacts.values()) {
                     client.update(spawnMessage(artifact));
                 }
+                sendScoreState(client);
+                sendBaseStates(client);
                 client.update("{\"type\":\"connectionSuccess\"}");
                 notifyAllExcept(String.format("{\"type\":\"join\",\"id\":\"%s\"}", playerId), client);
             }
@@ -142,8 +168,114 @@ public class Server extends WebSocketServer implements ISubject {
                 return;
             }
             playerMessages.put(conn, message);
+            if (message.contains("\"type\":\"position\"")) {
+                // Evaluate immediately for responsive UI; the scheduled ticker below
+                // continues capture timing even while every tank is standing still.
+                handleBaseCapture(message);
+            }
             notifyAllExcept(message, client);
             return;
+        }
+    }
+
+
+    private synchronized void handleBaseCapture(String message) {
+        Matcher idMatcher = ID_PATTERN.matcher(message);
+        if (!idMatcher.find()) return;
+        String playerId = idMatcher.group(1);
+        long now = System.nanoTime();
+
+        for (MapObject object : gameMap.getObjects()) {
+            if (!(object instanceof Base base)) continue;
+            Rectangle baseBounds = new Rectangle(base.getX(), base.getY(), base.getWidth(), base.getHeight());
+            String key = baseKey(base);
+            String occupyingTeam = getSingleOccupyingTeam(baseBounds);
+
+            // Empty or contested bases cannot progress. A contest interrupts the timer.
+            if (occupyingTeam == null || occupyingTeam.equals(base.getTeam())) {
+                if (captureProgress.remove(key) != null) {
+                    broadcastCaptureProgress(base, null, 0.0);
+                }
+                continue;
+            }
+
+            CaptureProgress progress = captureProgress.get(key);
+            if (progress == null || !progress.team.equals(occupyingTeam)) {
+                progress = new CaptureProgress(occupyingTeam, now);
+                captureProgress.put(key, progress);
+            }
+
+            double fraction = Math.min(1.0, (double) (now - progress.startedAtNanos) / CAPTURE_DURATION_NANOS);
+            broadcastCaptureProgress(base, progress.team, fraction);
+
+            if (fraction >= 1.0) {
+                base.setTeam(progress.team);
+                teamScores.merge(progress.team, 1, Integer::sum);
+                captureProgress.remove(key);
+                broadcastCaptureProgress(base, null, 0.0);
+                String event = String.format("{\"type\":\"baseState\",\"baseX\":%d,\"baseY\":%d,\"owner\":\"%s\",\"redScore\":%d,\"blueScore\":%d,\"by\":\"%s\"}",
+                        base.getX(), base.getY(), progress.team, teamScores.get("red"), teamScores.get("blue"), playerId);
+                notifyAll(event);
+                System.out.println("[server] " + playerId + " captured base at " + base.getX() + "," + base.getY() + " for " + progress.team);
+            }
+        }
+    }
+
+    private String baseKey(Base base) {
+        return base.getX() + ":" + base.getY();
+    }
+
+    private void broadcastCaptureProgress(Base base, String team, double progress) {
+        String message = String.format(java.util.Locale.ROOT,
+                "{\"type\":\"baseCaptureProgress\",\"baseX\":%d,\"baseY\":%d,\"team\":\"%s\",\"progress\":%.4f}",
+                base.getX(), base.getY(), team == null ? "none" : team, progress);
+        notifyAll(message);
+    }
+
+    /**
+     * Returns "red" or "blue" only when one team exclusively occupies the
+     * base territory. Returns null if the base is empty or contested.
+     */
+    private String getSingleOccupyingTeam(Rectangle baseBounds) {
+        String occupyingTeam = null;
+        boolean foundTank = false;
+
+        for (String playerMessage : playerMessages.values()) {
+            if (playerMessage == null || !playerMessage.contains("\"type\":\"position\"")) continue;
+
+            Matcher xMatcher = X_PATTERN.matcher(playerMessage);
+            Matcher yMatcher = Y_PATTERN.matcher(playerMessage);
+            Matcher teamMatcher = TEAM_PATTERN.matcher(playerMessage);
+            if (!xMatcher.find() || !yMatcher.find() || !teamMatcher.find()) continue;
+
+            int x = Integer.parseInt(xMatcher.group(1));
+            int y = Integer.parseInt(yMatcher.group(1));
+            String team = teamMatcher.group(1);
+            Rectangle tankBounds = new Rectangle(x, y, 30, 30);
+            if (!tankBounds.intersects(baseBounds)) continue;
+
+            foundTank = true;
+            if (occupyingTeam == null) {
+                occupyingTeam = team;
+            } else if (!occupyingTeam.equals(team)) {
+                return null; // Both teams are present: the base is contested.
+            }
+        }
+        return foundTank ? occupyingTeam : null;
+    }
+
+    private void sendScoreState(SocketObserver client) {
+        client.update(String.format("{\"type\":\"scoreUpdate\",\"redScore\":%d,\"blueScore\":%d}",
+                teamScores.get("red"), teamScores.get("blue")));
+    }
+
+    private void sendBaseStates(SocketObserver client) {
+        for (MapObject object : gameMap.getObjects()) {
+            if (object instanceof Base base) {
+                String owner = base.getTeam() == null ? "neutral" : base.getTeam();
+                client.update(String.format("{\"type\":\"baseState\",\"baseX\":%d,\"baseY\":%d,\"owner\":\"%s\",\"redScore\":%d,\"blueScore\":%d}",
+                        base.getX(), base.getY(), owner, teamScores.get("red"), teamScores.get("blue")));
+            }
         }
     }
 
@@ -295,6 +427,20 @@ public class Server extends WebSocketServer implements ISubject {
                 System.err.println("[server] artifact spawn failed: " + exception.getMessage());
             }
         }, ARTIFACT_SPAWN_SECONDS, ARTIFACT_SPAWN_SECONDS, TimeUnit.SECONDS);
+        captureTicker.scheduleAtFixedRate(() -> {
+            try {
+                // Any current position message identifies a connected player. Capture
+                // evaluation itself examines all connected players' latest positions.
+                String currentPosition = playerMessages.values().stream()
+                        .filter(value -> value != null && value.contains("\"type\":\"position\""))
+                        .findFirst().orElse(null);
+                if (currentPosition != null) {
+                    handleBaseCapture(currentPosition);
+                }
+            } catch (RuntimeException exception) {
+                System.err.println("[server] base capture update failed: " + exception.getMessage());
+            }
+        }, 100, 100, TimeUnit.MILLISECONDS);
     }
 
     public static void main(String[] args) {
