@@ -21,7 +21,8 @@ public final class MediumTankBuilder extends TankBuilder {
 
     @Override
     public TankBuilder addWeapons() {
-        current().setCannon("75mm cannon");
+        // slower reload, long range
+        current().setCannon(new Cannon("75mm cannon", 22, 1000, 650, 700, 3, 0, 0));
         return this;
     }
 }

@@ -4,7 +4,9 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.net.URI;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -41,6 +43,22 @@ public final class Session implements shared.IObserver {
     private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
     private static final Pattern ENGINE_PATTERN = Pattern.compile("\"engine\"\\s*:\\s*\"([^\"]+)\"");
+    // combat messages from the server
+    private static final Pattern TARGET_PATTERN = Pattern.compile("\"target\"\\s*:\\s*\"([^\"]*)\"");
+    private static final Pattern BY_PATTERN = Pattern.compile("\"by\"\\s*:\\s*\"([^\"]*)\"");
+    private static final Pattern BULLET_ID_PATTERN = Pattern.compile("\"bulletId\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern PX_PATTERN = Pattern.compile("\"px\"\\s*:\\s*(-?[0-9.]+)");
+    private static final Pattern PY_PATTERN = Pattern.compile("\"py\"\\s*:\\s*(-?[0-9.]+)");
+    private static final Pattern ANGLE_PATTERN = Pattern.compile("\"angle\"\\s*:\\s*(-?[0-9.]+)");
+    private static final Pattern SPEED_PATTERN = Pattern.compile("\"speed\"\\s*:\\s*(\\d+)");
+    private static final Pattern RANGE_PATTERN = Pattern.compile("\"range\"\\s*:\\s*(\\d+)");
+    private static final Pattern RADIUS_PATTERN = Pattern.compile("\"radius\"\\s*:\\s*(\\d+)");
+    private static final Pattern BLAST_PATTERN = Pattern.compile("\"blast\"\\s*:\\s*(\\d+)");
+    private static final Pattern EXPLODE_PATTERN = Pattern.compile("\"explode\"\\s*:\\s*(true|false)");
+    private static final Pattern HP_PATTERN = Pattern.compile("\"hp\"\\s*:\\s*(\\d+)");
+    private static final Pattern MAX_PATTERN = Pattern.compile("\"max\"\\s*:\\s*(\\d+)");
+    private static final long RESPAWN_MILLIS = 5000;
+    private static final long COMBAT_LOG_MILLIS = 4000;
 
     private final static Session instance = new Session();
 
@@ -69,6 +87,23 @@ public final class Session implements shared.IObserver {
     private final Map<String, BaseCaptureState> baseCaptureStates = new ConcurrentHashMap<>();
     public BaseCaptureState getBaseCaptureState(int x, int y) { return baseCaptureStates.get(x + ":" + y); }
     private volatile Runnable updateListener = () -> { };
+
+    // ---- combat state (the server decides it; the client only shows it) ----
+    public record HealthState(int hp, int max) {}
+    public record BulletView(double x, double y, int radius, String team) {}
+    public record ExplosionView(double x, double y, int radius, double progress) {}
+    private record ActiveBullet(double startX, double startY, double cos, double sin, int speed, int range,
+                                int radius, String team, long spawnMillis) {}
+    private record ActiveEffect(double x, double y, int radius, long startMillis, long durationMillis) {}
+    private record LogEntry(String text, long timeMillis) {}
+    private final Map<String, ActiveBullet> bullets = new ConcurrentHashMap<>();
+    private final List<ActiveEffect> effects = new CopyOnWriteArrayList<>();
+    private final Map<String, HealthState> health = new ConcurrentHashMap<>();
+    private final Set<String> destroyedPlayers = ConcurrentHashMap.newKeySet();
+    private final Set<String> eliminatedPlayers = ConcurrentHashMap.newKeySet();
+    private final List<LogEntry> combatLog = new CopyOnWriteArrayList<>();
+    private volatile long respawnAtMillis;
+    private volatile long lastShotMillis;
     private WebSocketClient wsClient;
 
     private Session() {
@@ -205,6 +240,103 @@ public final class Session implements shared.IObserver {
         return mapFacade.getObjects();
     }
 
+    //  combat
+
+    /**
+     * Asks the server to fire at the given angle (radians, 0 = right, clockwise on screen).
+     * The server decides whether the shot happens and what it hits; this only skips
+     * requests that would obviously be refused because the cannon is still reloading.
+     */
+    public void fire(double angle) {
+        if (team == null || !ready || !isAlive()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastShotMillis < currentTank.getCannon().getReloadMillis()) {
+            return;
+        }
+        lastShotMillis = now;
+        // Locale.ROOT: always "1.5708", never "1,5708" (Lithuanian Windows uses a comma)
+        send(String.format(Locale.ROOT, "{\"type\":\"fire\",\"id\":\"%s\",\"angle\":%.4f}", playerId, angle));
+    }
+
+    /** 0 = just fired, 1 = ready to fire. */
+    public double getReloadProgress() {
+        double elapsed = System.currentTimeMillis() - lastShotMillis;
+        return Math.min(1.0, elapsed / currentTank.getCannon().getReloadMillis());
+    }
+
+    public boolean isAlive() {
+        return !destroyedPlayers.contains(playerId) && !eliminatedPlayers.contains(playerId);
+    }
+
+    public boolean isEliminated() {
+        return eliminatedPlayers.contains(playerId);
+    }
+
+    /** True while another player's tank is destroyed (waiting to respawn, or out of the game). */
+    public boolean isDestroyed(String id) {
+        return destroyedPlayers.contains(id) || eliminatedPlayers.contains(id);
+    }
+
+    public int getRespawnSecondsLeft() {
+        long left = respawnAtMillis - System.currentTimeMillis();
+        return (int) Math.max(0, Math.ceil(left / 1000.0));
+    }
+
+    public HealthState getMyHealth() {
+        HealthState mine = health.get(playerId == null ? "" : playerId);
+        int max = currentTank.getMaxHealth();
+        return mine != null ? mine : new HealthState(max, max);
+    }
+
+    /** Health of another player, or null before the server has reported it. */
+    public HealthState getHealthOf(String id) {
+        return health.get(id);
+    }
+
+    /** Pellets in flight, at their current position. */
+    public List<BulletView> getBullets() {
+        long now = System.currentTimeMillis();
+        List<BulletView> views = new ArrayList<>();
+        for (Map.Entry<String, ActiveBullet> entry : bullets.entrySet()) {
+            ActiveBullet b = entry.getValue();
+            double travelled = b.speed() * (now - b.spawnMillis()) / 1000.0;
+            if (travelled > b.range() + 60) {
+                bullets.remove(entry.getKey());   // the server's end message got lost; tidy up
+                continue;
+            }
+            travelled = Math.min(travelled, b.range());
+            views.add(new BulletView(b.startX() + b.cos() * travelled, b.startY() + b.sin() * travelled,
+                    b.radius(), b.team()));
+        }
+        return views;
+    }
+
+    /** Explosions and hit sparks that are still visible. */
+    public List<ExplosionView> getExplosions() {
+        long now = System.currentTimeMillis();
+        effects.removeIf(e -> now - e.startMillis() > e.durationMillis());
+        List<ExplosionView> views = new ArrayList<>();
+        for (ActiveEffect e : effects) {
+            views.add(new ExplosionView(e.x(), e.y(), e.radius(),
+                    (now - e.startMillis()) / (double) e.durationMillis()));
+        }
+        return views;
+    }
+
+    /** Recent kill messages, newest last. */
+    public List<String> getCombatLog() {
+        long now = System.currentTimeMillis();
+        combatLog.removeIf(entry -> now - entry.timeMillis() > COMBAT_LOG_MILLIS);
+        return combatLog.stream().map(LogEntry::text).toList();
+    }
+
+    /** Cached tank used to draw and collide with another player (avoids building a new tank every frame). */
+    public Tank getDisplayTank(PlayerState player) {
+        return tankFor(player);
+    }
+
     public void chooseTeam(String selectedTeam) {
         if (ready || (!"blue".equals(selectedTeam) && !"red".equals(selectedTeam))) {
             return;
@@ -226,6 +358,9 @@ public final class Session implements shared.IObserver {
     }
 
     public void move(boolean up, boolean down, boolean left, boolean right) {
+        if (!isAlive()) {
+            return;
+        }
         int horizontalDirection = (right ? 1 : 0) - (left ? 1 : 0);
         int verticalDirection = (down ? 1 : 0) - (up ? 1 : 0);
         if (horizontalDirection == 0 && verticalDirection == 0) {
@@ -250,7 +385,7 @@ public final class Session implements shared.IObserver {
     }
 
     private void checkArtifactPickup() {
-        if (team == null) {
+        if (team == null || !isAlive()) {
             return;
         }
         Rectangle playerBounds = new Rectangle(getMyX(), getMyY(), currentTank.getSize(), currentTank.getSize());
@@ -271,8 +406,9 @@ public final class Session implements shared.IObserver {
 
     private boolean collidesWithOtherTank(MapObject next) {
         MapObject current = new TankMapObjectAdapter(currentTank, getMyX(), getMyY());
-        for (PlayerState player : otherPlayers.values()) {
-            if (!player.ready() || player.team() == null) {
+        for (Map.Entry<String, PlayerState> entry : otherPlayers.entrySet()) {
+            PlayerState player = entry.getValue();
+            if (!player.ready() || player.team() == null || isDestroyed(entry.getKey())) {
                 continue;
             }
             MapObject other = new TankMapObjectAdapter(tankFor(player), player.x(), player.y());
@@ -355,6 +491,30 @@ public final class Session implements shared.IObserver {
     }
 
     private void handleIncoming(String message) {
+        if (message.contains("\"type\":\"bulletSpawn\"")) {
+            handleBulletSpawn(message);
+            return;
+        }
+        if (message.contains("\"type\":\"bulletEnd\"")) {
+            handleBulletEnd(message);
+            return;
+        }
+        if (message.contains("\"type\":\"health\"")) {
+            handleHealth(message);
+            return;
+        }
+        if (message.contains("\"type\":\"died\"")) {
+            handleDied(message);
+            return;
+        }
+        if (message.contains("\"type\":\"respawn\"")) {
+            handleRespawn(message);
+            return;
+        }
+        if (message.contains("\"type\":\"eliminated\"")) {
+            handleEliminated(message);
+            return;
+        }
         if (message.contains("\"type\":\"baseCaptureProgress\"")) {
             handleCaptureProgress(message);
             return;
@@ -384,6 +544,9 @@ public final class Session implements shared.IObserver {
 
         if (message.contains("\"type\":\"leave\"")) {
             otherPlayers.remove(id);
+            health.remove(id);
+            destroyedPlayers.remove(id);
+            eliminatedPlayers.remove(id);
             connectionObservers.forEach(observer -> observer.onPlayerDisconnected(id));
         } else {
             PlayerState previous = otherPlayers.get(id);
@@ -488,6 +651,117 @@ public final class Session implements shared.IObserver {
         artifacts.remove(artifactId);
         requestedPickups.remove(artifactId);
         updateListener.run();
+    }
+
+    private void handleBulletSpawn(String message) {
+        String id = find(BULLET_ID_PATTERN, message);
+        String x = find(PX_PATTERN, message), y = find(PY_PATTERN, message), angle = find(ANGLE_PATTERN, message);
+        String speed = find(SPEED_PATTERN, message), range = find(RANGE_PATTERN, message);
+        String radius = find(RADIUS_PATTERN, message), bulletTeam = find(TEAM_PATTERN, message);
+        if (id == null || x == null || y == null || angle == null || speed == null || range == null || radius == null) {
+            return;
+        }
+        double a = Double.parseDouble(angle);
+        bullets.put(id, new ActiveBullet(Double.parseDouble(x), Double.parseDouble(y), Math.cos(a), Math.sin(a),
+                Integer.parseInt(speed), Integer.parseInt(range), Integer.parseInt(radius), bulletTeam,
+                System.currentTimeMillis()));
+        updateListener.run();
+    }
+
+    private void handleBulletEnd(String message) {
+        String id = find(BULLET_ID_PATTERN, message);
+        if (id != null) {
+            bullets.remove(id);
+        }
+        String x = find(PX_PATTERN, message), y = find(PY_PATTERN, message);
+        if (x != null && y != null) {
+            long now = System.currentTimeMillis();
+            if ("true".equals(find(EXPLODE_PATTERN, message))) {
+                String blast = find(BLAST_PATTERN, message);
+                effects.add(new ActiveEffect(Double.parseDouble(x), Double.parseDouble(y),
+                        blast == null ? 40 : Integer.parseInt(blast), now, 450));
+            } else {
+                // small spark where the pellet stopped
+                effects.add(new ActiveEffect(Double.parseDouble(x), Double.parseDouble(y), 6, now, 150));
+            }
+        }
+        updateListener.run();
+    }
+
+    private void handleHealth(String message) {
+        String target = find(TARGET_PATTERN, message), hp = find(HP_PATTERN, message), max = find(MAX_PATTERN, message);
+        if (target != null && hp != null && max != null) {
+            health.put(target, new HealthState(Integer.parseInt(hp), Integer.parseInt(max)));
+            updateListener.run();
+        }
+    }
+
+    private void handleDied(String message) {
+        String target = find(TARGET_PATTERN, message);
+        if (target == null) {
+            return;
+        }
+        destroyedPlayers.add(target);
+        if (target.equals(playerId)) {
+            respawnAtMillis = System.currentTimeMillis() + RESPAWN_MILLIS;
+        }
+        String by = find(BY_PATTERN, message);
+        if (by != null && !by.isEmpty()) {
+            log(name(by) + " destroyed " + name(target));
+        }
+        updateListener.run();
+    }
+
+    private void handleRespawn(String message) {
+        String target = find(TARGET_PATTERN, message);
+        String x = find(PX_PATTERN, message), y = find(PY_PATTERN, message);
+        String hp = find(HP_PATTERN, message), max = find(MAX_PATTERN, message);
+        if (target == null || x == null || y == null) {
+            return;
+        }
+        int px = (int) Double.parseDouble(x), py = (int) Double.parseDouble(y);
+        destroyedPlayers.remove(target);
+        if (hp != null && max != null) {
+            health.put(target, new HealthState(Integer.parseInt(hp), Integer.parseInt(max)));
+        }
+        if (target.equals(playerId)) {
+            myX = px;
+            myY = py;
+            respawnAtMillis = 0;
+            applyGroundEffects();
+            sendPosition();
+        } else {
+            PlayerState previous = otherPlayers.get(target);
+            if (previous != null) {
+                otherPlayers.put(target, new PlayerState(px, py, previous.team(), previous.tankType(),
+                        previous.engineType(), previous.ready()));
+            }
+        }
+        updateListener.run();
+    }
+
+    private void handleEliminated(String message) {
+        String target = find(TARGET_PATTERN, message);
+        if (target == null) {
+            return;
+        }
+        eliminatedPlayers.add(target);
+        destroyedPlayers.add(target);
+        log(name(target) + " is out: no bases left");
+        updateListener.run();
+    }
+
+    private void log(String text) {
+        combatLog.add(new LogEntry(text, System.currentTimeMillis()));
+    }
+
+    private String name(String id) {
+        return id.equals(playerId) ? "You" : id;
+    }
+
+    private static String find(Pattern pattern, String message) {
+        Matcher matcher = pattern.matcher(message);
+        return matcher.find() ? matcher.group(1) : null;
     }
 
     private double clamp(double value, double min, double max) {

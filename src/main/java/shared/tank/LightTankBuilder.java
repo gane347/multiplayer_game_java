@@ -21,7 +21,8 @@ public final class LightTankBuilder extends TankBuilder {
 
     @Override
     public TankBuilder addWeapons() {
-        current().setCannon("50mm cannon");
+        // fast reload, low damage, short range
+        current().setCannon(new Cannon("50mm cannon", 8, 350, 260, 600, 2, 0, 0));
         return this;
     }
 }

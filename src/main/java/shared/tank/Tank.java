@@ -9,7 +9,7 @@ public abstract class Tank implements Cloneable {
     private int maxHealth;
     private int size;
     private Treads treads;
-    private String cannon;
+    private Cannon cannon;
     private String factoryTeam;
     private Engine engine;
     private TerrainStrategy terrainStrategy = new DefaultTerrainStrategy();
@@ -21,7 +21,7 @@ public abstract class Tank implements Cloneable {
     public int getSize() { return size; }
     public String getHull() { return hull; }
     public Treads getTreads() { return treads; }
-    public String getCannon() { return cannon; }
+    public Cannon getCannon() { return cannon; }
     public abstract String getType();
 
     public abstract int getWeight();
@@ -73,7 +73,7 @@ public abstract class Tank implements Cloneable {
         this.treads = new Treads(name, length, width);
     }
 
-    void setCannon(String cannon) {
+    void setCannon(Cannon cannon) {
         this.cannon = cannon;
     }
 
