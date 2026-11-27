@@ -1,6 +1,7 @@
 package client;
 
 import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Composite;
@@ -10,10 +11,14 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.ActionEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashMap;
@@ -59,6 +64,7 @@ import client.decorators.BasicTankDisplay;
 import client.decorators.BlueScoreDecorator;
 import client.decorators.RedScoreDecorator;
 import client.decorators.BasicScoreboardDisplay;
+import client.commands.FireCommand;
 import client.commands.MoveTankCommand;
 import client.commands.ChangeTankCommand;
 import client.commands.UndoableCommand;
@@ -86,6 +92,8 @@ public final class VisualGraphics extends JFrame {
     private final JToggleButton readyButton = new JToggleButton("Ready");
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
     private boolean gameStarted;
+    private volatile Point aimPoint;          // mouse position on the battlefield
+    private volatile boolean triggerHeld;     // left mouse button is down
     private final TankDisplayComponent tankDisplay = new SelectedTankDecorator(
             new PlayerNameDecorator(new BasicTankDisplay()));
     private final BaseDisplayComponent baseDisplay = new BaseCaptureProgressDecorator(
@@ -118,6 +126,35 @@ public final class VisualGraphics extends JFrame {
                 pressedKeys.remove(event.getKeyCode());
             }
         });
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) {
+                    aimPoint = event.getPoint();
+                    triggerHeld = true;
+                    panel.requestFocusInWindow();
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) {
+                    triggerHeld = false;
+                }
+            }
+
+            @Override
+            public void mouseMoved(MouseEvent event) {
+                aimPoint = event.getPoint();
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                aimPoint = event.getPoint();
+            }
+        };
+        panel.addMouseListener(mouse);
+        panel.addMouseMotionListener(mouse);
         // Key bindings work even when Swing focus is on a child component,
         // unlike handling tank selection only through the panel's KeyListener.
         bindGameKey("select-light-tank", KeyEvent.VK_1, () -> executeTankChange("light"));
@@ -173,6 +210,12 @@ public final class VisualGraphics extends JFrame {
                         pressedKeys.contains(KeyEvent.VK_LEFT) || pressedKeys.contains(KeyEvent.VK_A),
                         pressedKeys.contains(KeyEvent.VK_RIGHT) || pressedKeys.contains(KeyEvent.VK_D)
                 ).execute();
+                // Holding the left mouse button keeps firing; the reload time limits the rate.
+                Point aim = aimPoint;
+                if (triggerHeld && aim != null) {
+                    new FireCommand(session, aimAngle(aim)).execute();
+                }
+                panel.repaint();   // pellets and explosions move every frame
             }
         });
         movementTimer.start();
@@ -198,6 +241,12 @@ public final class VisualGraphics extends JFrame {
        the selected type before executing by keeping the old value here. */
     private String commandPreviousType(ChangeTankCommand command) {
         return command.getPreviousTankType();
+    }
+
+    /** Angle from the centre of your tank to the mouse, in radians. */
+    private double aimAngle(Point aim) {
+        double half = session.getCurrentTank().getSize() / 2.0;
+        return Math.atan2(aim.y - (session.getMyY() + half), aim.x - (session.getMyX() + half));
     }
 
     private void undoLastTankChange() {
@@ -237,7 +286,9 @@ public final class VisualGraphics extends JFrame {
             JToggleButton button = new JToggleButton();
             button.addActionListener(event -> {
                 if (!session.isReady()) {
-                    executeTankChange(type);
+                    // Waiting room: change the tank directly. executeTankChange() only
+                    // works once the game has started (in-game keys 1/2/3 with undo).
+                    session.changeTank(type);
                 }
             });
             tankGroup.add(button);
@@ -405,31 +456,145 @@ public final class VisualGraphics extends JFrame {
 
             Tank myTank = session.getCurrentTank();
             Composite oldComposite = graphics2D.getComposite();
-            graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, myTank.getOpacity()));
-            drawTank(graphics2D, session.getMyX(), session.getMyY(),
-                    session.getTeam(), myTank, session.getPlayerId() + " (you)", true);
-            graphics2D.setComposite(oldComposite);
+            if (session.isAlive()) {
+                graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, myTank.getOpacity()));
+                drawTank(graphics2D, session.getMyX(), session.getMyY(),
+                        session.getTeam(), myTank, session.getPlayerId() + " (you)", true);
+                drawBarrel(graphics2D, session.getMyX(), session.getMyY(), myTank);
+                graphics2D.setComposite(oldComposite);
+                Session.HealthState mine = session.getMyHealth();
+                drawHealthBar(graphics2D, session.getMyX(), session.getMyY(), myTank.getSize(), mine.hp(), mine.max());
+            }
 
             for (Map.Entry<String, Session.PlayerState> entry : session.getOtherPlayers().entrySet()) {
                 Session.PlayerState player = entry.getValue();
-                if (!player.ready()) {
+                if (!player.ready() || session.isDestroyed(entry.getKey())) {
                     continue;
                 }
-                Tank remoteTank = session.createTankForTeam(player.team(), player.tankType(), player.engineType());
+                Tank remoteTank = session.getDisplayTank(player);
                 session.applyTerrain(remoteTank, player.x(), player.y());
                 graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, remoteTank.getOpacity()));
                 drawTank(graphics2D, player.x(), player.y(), player.team(),
                         remoteTank, entry.getKey(), false);
                 graphics2D.setComposite(oldComposite);
+                Session.HealthState theirs = session.getHealthOf(entry.getKey());
+                int max = theirs == null ? remoteTank.getMaxHealth() : theirs.max();
+                drawHealthBar(graphics2D, player.x(), player.y(), remoteTank.getSize(),
+                        theirs == null ? max : theirs.hp(), max);
             }
+
+            drawBullets(graphics2D);
+            drawExplosions(graphics2D);
+            drawCombatLog(graphics2D);
 
             graphics2D.setColor(Color.BLACK);
             graphics2D.drawString("Tank: " + myTank.getType().toUpperCase(), 15, 20);
-            graphics2D.drawString("HP: " + myTank.getMaxHealth(), 15, 42);
+            Session.HealthState myHealth = session.getMyHealth();
+            graphics2D.drawString("HP: " + myHealth.hp() + " / " + myHealth.max(), 15, 42);
             graphics2D.drawString(String.format("Speed: %.1f", myTank.getCurrentSpeed()), 15, 64);
             graphics2D.drawString("Engine: " + myTank.getEngine().getName()
                     + " (" + myTank.getEngine().getHorsepower() + " hp)", 15, 86);
-            graphics2D.drawString("1: Light   2: Medium   3: Heavy", 15, 108);
+            graphics2D.drawString("Cannon: " + myTank.getCannon().getName(), 15, 108);
+            drawReloadBar(graphics2D, 15, 114);
+            graphics2D.setColor(Color.BLACK);
+            graphics2D.drawString("1: Light   2: Medium   3: Heavy   Left mouse: fire", 15, 138);
+
+            if (session.isEliminated()) {
+                drawOverlay(graphics2D, "GAME OVER", "Your team has no bases left. You lose.");
+            } else if (!session.isAlive()) {
+                drawOverlay(graphics2D, "DESTROYED", "Respawning in " + session.getRespawnSecondsLeft() + " s");
+            }
+        }
+
+        /** The gun barrel points at the mouse. */
+        private void drawBarrel(Graphics2D g, int x, int y, Tank tank) {
+            Point aim = aimPoint;
+            if (aim == null) {
+                return;
+            }
+            double half = tank.getSize() / 2.0;
+            double angle = Math.atan2(aim.y - (y + half), aim.x - (x + half));
+            double length = half + 8;
+            Stroke oldStroke = g.getStroke();
+            g.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setColor(new Color(40, 40, 45));
+            g.drawLine((int) (x + half), (int) (y + half),
+                    (int) (x + half + Math.cos(angle) * length), (int) (y + half + Math.sin(angle) * length));
+            g.setStroke(oldStroke);
+        }
+
+        private void drawHealthBar(Graphics2D g, int x, int y, int size, int hp, int max) {
+            int barY = y + size + 3;
+            double share = max <= 0 ? 0 : Math.max(0, Math.min(1, hp / (double) max));
+            g.setColor(new Color(60, 60, 60));
+            g.fillRect(x, barY, size, 4);
+            g.setColor(share > 0.5 ? new Color(60, 190, 75) : share > 0.25 ? new Color(235, 170, 30) : new Color(220, 50, 40));
+            g.fillRect(x, barY, (int) Math.round(size * share), 4);
+        }
+
+        private void drawReloadBar(Graphics2D g, int x, int y) {
+            double progress = session.getReloadProgress();
+            g.setColor(new Color(200, 200, 200));
+            g.fillRect(x, y, 120, 6);
+            g.setColor(progress >= 1 ? new Color(60, 160, 75) : new Color(120, 120, 120));
+            g.fillRect(x, y, (int) Math.round(120 * progress), 6);
+        }
+
+        private void drawBullets(Graphics2D g) {
+            for (Session.BulletView bullet : session.getBullets()) {
+                int r = bullet.radius();
+                int bx = (int) Math.round(bullet.x()) - r;
+                int by = (int) Math.round(bullet.y()) - r;
+                g.setColor("blue".equals(bullet.team()) ? DARK_BLUE : DARK_RED);
+                g.fillOval(bx, by, r * 2, r * 2);
+                g.setColor(Color.BLACK);
+                g.drawOval(bx, by, r * 2, r * 2);
+            }
+        }
+
+        private void drawExplosions(Graphics2D g) {
+            Composite oldComposite = g.getComposite();
+            for (Session.ExplosionView explosion : session.getExplosions()) {
+                double p = explosion.progress();
+                int r = (int) Math.round(explosion.radius() * (0.4 + 0.6 * p));   // grows...
+                float alpha = (float) Math.max(0, 0.85 * (1 - p));               // ...and fades
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+                int cx = (int) Math.round(explosion.x()), cy = (int) Math.round(explosion.y());
+                g.setColor(new Color(255, 150, 30));
+                g.fillOval(cx - r, cy - r, r * 2, r * 2);
+                g.setColor(new Color(255, 230, 120));
+                g.fillOval(cx - r / 2, cy - r / 2, r, r);
+            }
+            g.setComposite(oldComposite);
+        }
+
+        /** Recent kills, under the scoreboard. */
+        private void drawCombatLog(Graphics2D g) {
+            List<String> lines = session.getCombatLog();
+            FontMetrics metrics = g.getFontMetrics();
+            int y = 82;
+            for (String line : lines) {
+                g.setColor(new Color(20, 20, 20));
+                g.drawString(line, 785 - metrics.stringWidth(line), y);
+                y += 16;
+            }
+        }
+
+        private void drawOverlay(Graphics2D g, String title, String subtitle) {
+            Composite oldComposite = g.getComposite();
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.55f));
+            g.setColor(Color.BLACK);
+            g.fillRect(0, 0, getWidth(), getHeight());
+            g.setComposite(oldComposite);
+            Font oldFont = g.getFont();
+            g.setColor(Color.WHITE);
+            g.setFont(oldFont.deriveFont(Font.BOLD, 42f));
+            FontMetrics big = g.getFontMetrics();
+            g.drawString(title, (getWidth() - big.stringWidth(title)) / 2, getHeight() / 2 - 10);
+            g.setFont(oldFont.deriveFont(Font.PLAIN, 18f));
+            FontMetrics small = g.getFontMetrics();
+            g.drawString(subtitle, (getWidth() - small.stringWidth(subtitle)) / 2, getHeight() / 2 + 25);
+            g.setFont(oldFont);
         }
 
         private void drawTank(Graphics2D graphics2D, int x, int y, String team,

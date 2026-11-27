@@ -21,7 +21,8 @@ public final class HeavyTankBuilder extends TankBuilder {
 
     @Override
     public TankBuilder addWeapons() {
-        current().setCannon("120mm cannon");
+        // slow reload, long range, explodes on impact or at the end of its range
+        current().setCannon(new Cannon("120mm cannon", 30, 2000, 560, 420, 4, 60, 30));
         return this;
     }
 }

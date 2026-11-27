@@ -55,6 +55,7 @@ public class Server extends WebSocketServer implements ISubject {
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final shared.map.Map gameMap = new shared.map.Map();
     private final Map<String, Integer> teamScores = new ConcurrentHashMap<>();
+    private final Combat combat = new Combat(gameMap, message -> notifyAll(message));
     private static final long CAPTURE_DURATION_NANOS = TimeUnit.SECONDS.toNanos(4);
     private final Map<String, CaptureProgress> captureProgress = new ConcurrentHashMap<>();
 
@@ -99,6 +100,7 @@ public class Server extends WebSocketServer implements ISubject {
             detach(client);
         }
         String playerId = extractId(playerMessages.remove(conn));
+        combat.removePlayer(playerId);
         if (playerId != null && playerConnections.remove(playerId, conn)) {
             notifyAllExcept(String.format("{\"type\":\"leave\",\"id\":\"%s\"}", playerId), client);
         }
@@ -126,6 +128,12 @@ public class Server extends WebSocketServer implements ISubject {
         WebSocket conn = client.getConnection();
         if (message.contains("\"type\":\"artifactPickup\"")) {
             handleArtifactPickup(message);
+            return;
+        }
+        if (message.contains("\"type\":\"fire\"")) {
+            if (observers.contains(client)) {
+                combat.onFire(message);
+            }
             return;
         }
         if (message.contains("\"type\":\"disconnect\"")) {
@@ -158,6 +166,7 @@ public class Server extends WebSocketServer implements ISubject {
                 }
                 sendScoreState(client);
                 sendBaseStates(client);
+                combat.sendStateTo(client::update);
                 client.update("{\"type\":\"connectionSuccess\"}");
                 notifyAllExcept(String.format("{\"type\":\"join\",\"id\":\"%s\"}", playerId), client);
             }
@@ -169,6 +178,7 @@ public class Server extends WebSocketServer implements ISubject {
             }
             playerMessages.put(conn, message);
             if (message.contains("\"type\":\"position\"")) {
+                combat.onPosition(message);
                 // Evaluate immediately for responsive UI; the scheduled ticker below
                 // continues capture timing even while every tank is standing still.
                 handleBaseCapture(message);
@@ -242,6 +252,7 @@ public class Server extends WebSocketServer implements ISubject {
 
         for (String playerMessage : playerMessages.values()) {
             if (playerMessage == null || !playerMessage.contains("\"type\":\"position\"")) continue;
+            if (!combat.canCapture(extractId(playerMessage))) continue; // destroyed tanks can't capture
 
             Matcher xMatcher = X_PATTERN.matcher(playerMessage);
             Matcher yMatcher = Y_PATTERN.matcher(playerMessage);
@@ -311,6 +322,7 @@ public class Server extends WebSocketServer implements ISubject {
             return;
         }
         playerMessages.remove(connection);
+        combat.removePlayer(playerId);
         detach(client);
         if (connection.isOpen()) {
             client.update("{\"type\":\"disconnectionSuccess\"}");
@@ -419,6 +431,7 @@ public class Server extends WebSocketServer implements ISubject {
     @Override
     public void onStart() {
         System.out.println("[server] started, listening on port " + getPort());
+        combat.start();
         setConnectionLostTimeout(30);
         artifactSpawner.scheduleAtFixedRate(() -> {
             try {
