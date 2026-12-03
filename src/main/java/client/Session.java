@@ -58,6 +58,10 @@ public final class Session implements shared.IObserver {
     private static final Pattern HP_PATTERN = Pattern.compile("\"hp\"\\s*:\\s*(\\d+)");
     private static final Pattern MAX_PATTERN = Pattern.compile("\"max\"\\s*:\\s*(\\d+)");
     private static final long RESPAWN_MILLIS = 5000;
+    private static final Pattern HULL_PATTERN = Pattern.compile("\"hull\"\\s*:\\s*(-?[0-9.]+)");
+    private static final Pattern TURRET_PATTERN = Pattern.compile("\"turret\"\\s*:\\s*(-?[0-9.]+)");
+    private static final double HULL_TURN_PER_TICK = 0.3;   // radians per movement step (~17 degrees)
+    private static final long AIM_SEND_MILLIS = 50;          // send aim changes at most 20 times a second
     private static final long COMBAT_LOG_MILLIS = 4000;
 
     private final static Session instance = new Session();
@@ -104,6 +108,11 @@ public final class Session implements shared.IObserver {
     private final List<LogEntry> combatLog = new CopyOnWriteArrayList<>();
     private volatile long respawnAtMillis;
     private volatile long lastShotMillis;
+
+    private volatile double hullAngle;
+    private volatile double turretAngle;
+    private volatile double lastSentTurretAngle;
+    private volatile long lastAimSendMillis;
     private WebSocketClient wsClient;
 
     private Session() {
@@ -260,6 +269,22 @@ public final class Session implements shared.IObserver {
         send(String.format(Locale.ROOT, "{\"type\":\"fire\",\"id\":\"%s\",\"angle\":%.4f}", playerId, angle));
     }
 
+    public double getHullAngle() {
+        return hullAngle;
+    }
+
+    public double getTurretAngle() {
+        return turretAngle;
+    }
+
+    public void setAim(double angle) {
+        turretAngle = angle;
+        long now = System.currentTimeMillis();
+        if (Math.abs(angleDifference(angle, lastSentTurretAngle)) > 0.03 && now - lastAimSendMillis >= AIM_SEND_MILLIS) {
+            sendPosition();
+        }
+    }
+
     /** 0 = just fired, 1 = ready to fire. */
     public double getReloadProgress() {
         double elapsed = System.currentTimeMillis() - lastShotMillis;
@@ -347,6 +372,8 @@ public final class Session implements shared.IObserver {
         Point spawn = mapFacade.getSpawnPoint(selectedTeam);
         myX = spawn.x;
         myY = spawn.y;
+        hullAngle = "blue".equals(selectedTeam) ? Math.PI : 0;
+        turretAngle = hullAngle;
         applyGroundEffects();
         sendTeamSelection();
         sendPosition();
@@ -366,6 +393,10 @@ public final class Session implements shared.IObserver {
         if (horizontalDirection == 0 && verticalDirection == 0) {
             return;
         }
+
+        double travelAngle = Math.atan2(verticalDirection, horizontalDirection);
+        double turn = angleDifference(travelAngle, hullAngle);
+        hullAngle += Math.max(-HULL_TURN_PER_TICK, Math.min(HULL_TURN_PER_TICK, turn));
 
         int size = currentTank.getSize();
         double step = currentTank.getCurrentSpeed();
@@ -475,9 +506,11 @@ public final class Session implements shared.IObserver {
     }
 
     private void sendPosition() {
-        send(String.format("{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"engine\":\"%s\",\"ready\":%b}",
+        lastSentTurretAngle = turretAngle;
+        lastAimSendMillis = System.currentTimeMillis();
+        send(String.format(Locale.ROOT, "{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"engine\":\"%s\",\"ready\":%b,\"hull\":%.3f,\"turret\":%.3f}",
                 playerId, getMyX(), getMyY(), team == null ? "" : team, currentTank.getType(),
-                currentTank.getEngine().getType(), ready));
+                currentTank.getEngine().getType(), ready, hullAngle, turretAngle));
     }
 
     private void sendTeamSelection() {
@@ -570,7 +603,13 @@ public final class Session implements shared.IObserver {
             if (!Engine.TYPES.contains(remoteEngine)) {
                 remoteEngine = "diesel";
             }
-            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteEngine, remoteReady));
+            String hull = find(HULL_PATTERN, message);
+            String turret = find(TURRET_PATTERN, message);
+            double defaultAngle = "blue".equals(remoteTeam) ? Math.PI : 0;
+            double remoteHull = hull != null ? Double.parseDouble(hull) : previous == null ? defaultAngle : previous.hullAngle();
+            double remoteTurret = turret != null ? Double.parseDouble(turret) : previous == null ? remoteHull : previous.turretAngle();
+            otherPlayers.put(id, new PlayerState(remoteX, remoteY, remoteTeam, remoteTank, remoteEngine, remoteReady,
+                    remoteHull, remoteTurret));
             if (previous == null && message.contains("\"type\":\"join\"")) {
                 connectionObservers.forEach(observer -> observer.onPlayerConnected(id));
             }
@@ -734,7 +773,7 @@ public final class Session implements shared.IObserver {
             PlayerState previous = otherPlayers.get(target);
             if (previous != null) {
                 otherPlayers.put(target, new PlayerState(px, py, previous.team(), previous.tankType(),
-                        previous.engineType(), previous.ready()));
+                        previous.engineType(), previous.ready(), previous.hullAngle(), previous.turretAngle()));
             }
         }
         updateListener.run();
@@ -759,6 +798,16 @@ public final class Session implements shared.IObserver {
         return id.equals(playerId) ? "You" : id;
     }
 
+    private static double angleDifference(double to, double from) {
+        double difference = (to - from) % (2 * Math.PI);
+        if (difference > Math.PI) {
+            difference -= 2 * Math.PI;
+        } else if (difference < -Math.PI) {
+            difference += 2 * Math.PI;
+        }
+        return difference;
+    }
+
     private static String find(Pattern pattern, String message) {
         Matcher matcher = pattern.matcher(message);
         return matcher.find() ? matcher.group(1) : null;
@@ -768,6 +817,7 @@ public final class Session implements shared.IObserver {
         return Math.max(min, Math.min(max, value));
     }
 
-    public record PlayerState(int x, int y, String team, String tankType, String engineType, boolean ready) {
+    public record PlayerState(int x, int y, String team, String tankType, String engineType, boolean ready,
+                              double hullAngle, double turretAngle) {
     }
 }
