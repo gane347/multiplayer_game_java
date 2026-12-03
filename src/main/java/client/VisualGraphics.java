@@ -1,7 +1,6 @@
 package client;
 
 import java.awt.AlphaComposite;
-import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Composite;
@@ -13,7 +12,6 @@ import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Point;
 import java.awt.RenderingHints;
-import java.awt.Stroke;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.ActionEvent;
@@ -65,6 +63,7 @@ import client.decorators.BlueScoreDecorator;
 import client.decorators.RedScoreDecorator;
 import client.decorators.BasicScoreboardDisplay;
 import client.commands.FireCommand;
+import client.flyweight.TankSkinFactory;
 import client.commands.MoveTankCommand;
 import client.commands.ChangeTankCommand;
 import client.commands.UndoableCommand;
@@ -94,6 +93,7 @@ public final class VisualGraphics extends JFrame {
     private boolean gameStarted;
     private volatile Point aimPoint;          // mouse position on the battlefield
     private volatile boolean triggerHeld;     // left mouse button is down
+    private final TankSkinFactory tankSkins = new TankSkinFactory();
     private final TankDisplayComponent tankDisplay = new SelectedTankDecorator(
             new PlayerNameDecorator(new BasicTankDisplay()));
     private final BaseDisplayComponent baseDisplay = new BaseCaptureProgressDecorator(
@@ -126,6 +126,9 @@ public final class VisualGraphics extends JFrame {
                 pressedKeys.remove(event.getKeyCode());
             }
         });
+        tankSkins.getSkin("red");
+        tankSkins.getSkin("blue");
+
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent event) {
@@ -212,6 +215,9 @@ public final class VisualGraphics extends JFrame {
                 ).execute();
                 // Holding the left mouse button keeps firing; the reload time limits the rate.
                 Point aim = aimPoint;
+                if (aim != null) {
+                    session.setAim(aimAngle(aim));
+                }
                 if (triggerHeld && aim != null) {
                     new FireCommand(session, aimAngle(aim)).execute();
                 }
@@ -449,6 +455,7 @@ public final class VisualGraphics extends JFrame {
             super.paintComponent(graphics);
             Graphics2D graphics2D = (Graphics2D) graphics;
             graphics2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            graphics2D.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
             drawMap(graphics2D);
             drawArtifacts(graphics2D);
@@ -458,9 +465,8 @@ public final class VisualGraphics extends JFrame {
             Composite oldComposite = graphics2D.getComposite();
             if (session.isAlive()) {
                 graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, myTank.getOpacity()));
-                drawTank(graphics2D, session.getMyX(), session.getMyY(),
-                        session.getTeam(), myTank, session.getPlayerId() + " (you)", true);
-                drawBarrel(graphics2D, session.getMyX(), session.getMyY(), myTank);
+                drawTank(graphics2D, session.getMyX(), session.getMyY(), session.getTeam(), myTank,
+                        session.getPlayerId() + " (you)", session.getHullAngle(), session.getTurretAngle());
                 graphics2D.setComposite(oldComposite);
                 Session.HealthState mine = session.getMyHealth();
                 drawHealthBar(graphics2D, session.getMyX(), session.getMyY(), myTank.getSize(), mine.hp(), mine.max());
@@ -474,8 +480,8 @@ public final class VisualGraphics extends JFrame {
                 Tank remoteTank = session.getDisplayTank(player);
                 session.applyTerrain(remoteTank, player.x(), player.y());
                 graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, remoteTank.getOpacity()));
-                drawTank(graphics2D, player.x(), player.y(), player.team(),
-                        remoteTank, entry.getKey(), false);
+                drawTank(graphics2D, player.x(), player.y(), player.team(), remoteTank,
+                        entry.getKey(), player.hullAngle(), player.turretAngle());
                 graphics2D.setComposite(oldComposite);
                 Session.HealthState theirs = session.getHealthOf(entry.getKey());
                 int max = theirs == null ? remoteTank.getMaxHealth() : theirs.max();
@@ -504,23 +510,6 @@ public final class VisualGraphics extends JFrame {
             } else if (!session.isAlive()) {
                 drawOverlay(graphics2D, "DESTROYED", "Respawning in " + session.getRespawnSecondsLeft() + " s");
             }
-        }
-
-        /** The gun barrel points at the mouse. */
-        private void drawBarrel(Graphics2D g, int x, int y, Tank tank) {
-            Point aim = aimPoint;
-            if (aim == null) {
-                return;
-            }
-            double half = tank.getSize() / 2.0;
-            double angle = Math.atan2(aim.y - (y + half), aim.x - (x + half));
-            double length = half + 8;
-            Stroke oldStroke = g.getStroke();
-            g.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.setColor(new Color(40, 40, 45));
-            g.drawLine((int) (x + half), (int) (y + half),
-                    (int) (x + half + Math.cos(angle) * length), (int) (y + half + Math.sin(angle) * length));
-            g.setStroke(oldStroke);
         }
 
         private void drawHealthBar(Graphics2D g, int x, int y, int size, int hp, int max) {
@@ -597,13 +586,10 @@ public final class VisualGraphics extends JFrame {
             g.setFont(oldFont);
         }
 
-        private void drawTank(Graphics2D graphics2D, int x, int y, String team,
-                              Tank tank, String label, boolean local) {
+        private void drawTank(Graphics2D graphics2D, int x, int y, String team, Tank tank,
+                              String label, double hullAngle, double turretAngle) {
             int size = tank.getSize();
-            graphics2D.setColor(tank.getColor());
-            graphics2D.fillRect(x, y, size, size);
-            graphics2D.setColor(Color.BLACK);
-            graphics2D.drawRect(x, y, size, size);
+            tankSkins.getSkin(team).draw(graphics2D, x, y, size, hullAngle, turretAngle);
             tankDisplay.draw(graphics2D, x, y, size, label, tank);
         }
 

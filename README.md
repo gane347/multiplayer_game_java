@@ -57,3 +57,20 @@ player's dot is **red**, and it updates live as they move.
   (i.e. from the other player) is parsed and stored, then the panel is
   repainted.
 
+
+## Flyweight demo (separate launch)
+After `mvn clean package`, run:
+
+```bash
+./startdemo.sh            # Linux / Git Bash
+startdemo.bat             # Windows
+java -cp target/dots-game.jar client.flyweight.FlyweightDemo 5000   # start straight away with 5000 tanks
+```
+
+Pick 100, 1000 or 5000 tanks and press **Run comparison**. The demo loads the same tanks twice:
+
+- **Standard** - every tank gets its own `UnsharedTankSkin`, which loads its own copy of the hull and cannon images.
+- **Flyweight** - every tank asks `TankSkinFactory` for its team's `TankSkin`; the factory loads each team's images once.
+
+Both sides draw the same picture. The bottom shows load time, heap used, number of image objects and their pixel data.
+Tank images live in `src/main/resources/tanks/` (`red_hull.png`, `red_cannon.png`, `blue_hull.png`, `blue_cannon.png`), facing up.
