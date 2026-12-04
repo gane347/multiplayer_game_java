@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import shared.artifact.Artifact;
 import shared.map.Base;
 import shared.map.MapObject;
 import shared.map.Wall;
@@ -23,6 +24,11 @@ import shared.tank.Cannon;
 import shared.tank.DefaultTankFactory;
 import shared.tank.Tank;
 import shared.tank.TankFactory;
+import shared.tank.state.AliveState;
+import shared.tank.state.NormalWeaponState;
+import shared.tank.state.TankContext;
+import shared.tank.state.TankState;
+import shared.tank.state.WeaponState;
 
 /**
  * Server-side combat. The server is the only one that decides hits:
@@ -34,7 +40,6 @@ import shared.tank.TankFactory;
  */
 final class Combat {
     private static final long TICK_MILLIS = 16;
-    private static final long RESPAWN_MILLIS = 5000;
     private static final long RELOAD_TOLERANCE_MILLIS = 40;   // allows for network jitter
     private static final double SUBSTEP = 4.0;                 // pellets move in 4 px steps so they can't skip through a tank
     private static final int MAP_WIDTH = 800;
@@ -48,8 +53,7 @@ final class Combat {
     private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
     private static final Pattern ANGLE_PATTERN = Pattern.compile("\"angle\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
 
-    /** What the server knows about one player in the fight. */
-    private static final class Fighter {
+    private final class Fighter implements TankContext {
         final String id;
         String team;
         String tankType;
@@ -58,17 +62,77 @@ final class Combat {
         boolean ready;
         int health;
         int maxHealth;
-        boolean alive = true;
-        boolean eliminated;
+        int medkits;
         long lastShotMillis;
-        long respawnAtMillis;
+        TankState state = new AliveState();
+        WeaponState weapon = new NormalWeaponState();
 
         Fighter(String id) {
             this.id = id;
         }
 
         boolean canBeHit() {
-            return alive && !eliminated && ready && team != null;
+            return state.canBeHit() && ready && team != null;
+        }
+
+        @Override
+        public TankState getState() {
+            return state;
+        }
+
+        @Override
+        public void setState(TankState next) {
+            System.out.println("[server] " + id + ": " + state.getName() + " -> " + next.getName());
+            state = next;
+            broadcast.accept(stateMessage(this));
+        }
+
+        @Override
+        public WeaponState getWeaponState() {
+            return weapon;
+        }
+
+        @Override
+        public void setWeaponState(WeaponState next) {
+            weapon = next;
+            broadcast.accept(weaponMessage(this));
+        }
+
+        @Override
+        public boolean isFullHealth() {
+            return health >= maxHealth;
+        }
+
+        @Override
+        public void heal(int percentOfMax) {
+            health = Math.min(maxHealth, health + Math.max(1, maxHealth * percentOfMax / 100));
+            broadcastHealth(this);
+        }
+
+        @Override
+        public void addMedkit() {
+            medkits++;
+            broadcast.accept(inventoryMessage(this));
+        }
+
+        @Override
+        public boolean takeMedkit() {
+            if (medkits == 0) {
+                return false;
+            }
+            medkits--;
+            broadcast.accept(inventoryMessage(this));
+            return true;
+        }
+
+        @Override
+        public boolean hasBaseToRespawnAt() {
+            return chooseRespawnBase(team) != null;
+        }
+
+        @Override
+        public void respawnAtBase() {
+            respawn(this);
         }
     }
 
@@ -159,8 +223,8 @@ final class Combat {
             fighters.put(id, fighter);
             broadcastHealth(fighter);
         }
-        if (!fighter.alive || fighter.eliminated) {
-            return;   // a destroyed tank doesn't move
+        if (!fighter.state.canMove()) {
+            return;   // a destroyed or healing tank doesn't move
         }
         fighter.team = team;
         fighter.ready = "true".equals(find(READY_PATTERN, message));
@@ -184,13 +248,14 @@ final class Combat {
     synchronized void onFire(String message) {
         Fighter fighter = fighters.get(find(ID_PATTERN, message));
         String angleText = find(ANGLE_PATTERN, message);
-        if (fighter == null || angleText == null || !fighter.canBeHit()) {
+        if (fighter == null || angleText == null || !fighter.canBeHit() || !fighter.state.canFire()) {
             return;
         }
         Tank tank = stats(fighter.tankType);
         Cannon cannon = tank.getCannon();
         long now = System.currentTimeMillis();
-        if (now - fighter.lastShotMillis < cannon.getReloadMillis() - RELOAD_TOLERANCE_MILLIS) {
+        long reloadMillis = Math.round(cannon.getReloadMillis() * fighter.weapon.reloadMultiplier());
+        if (now - fighter.lastShotMillis < reloadMillis - RELOAD_TOLERANCE_MILLIS) {
             return;   // still reloading
         }
         fighter.lastShotMillis = now;
@@ -207,6 +272,26 @@ final class Combat {
                         + "\"px\":%.1f,\"py\":%.1f,\"angle\":%.4f,\"speed\":%d,\"range\":%d,\"radius\":%d}",
                 bullet.id, fighter.id, fighter.team, startX, startY, angle,
                 cannon.getBulletSpeed(), cannon.getRange(), cannon.getBulletRadius()));
+        fighter.state.fired(fighter);   // e.g. firing gives camouflage away
+    }
+
+    synchronized void onUseMedkit(String message) {
+        Fighter fighter = fighters.get(find(ID_PATTERN, message));
+        if (fighter != null && fighter.canBeHit()) {
+            fighter.state.useMedkit(fighter);
+        }
+    }
+
+    synchronized boolean canPickUp(String id) {
+        Fighter fighter = fighters.get(id);
+        return fighter != null && fighter.canBeHit() && fighter.state.canPickUp();
+    }
+
+    synchronized void onArtifactPicked(String id, Artifact artifact) {
+        Fighter fighter = fighters.get(id);
+        if (fighter != null) {
+            artifact.pickedUpBy(fighter);
+        }
     }
 
     synchronized void removePlayer(String id) {
@@ -215,21 +300,18 @@ final class Combat {
         }
     }
 
-    /** Destroyed tanks can't capture bases. */
+    /** Destroyed and camouflaged tanks can't capture bases. */
     synchronized boolean canCapture(String id) {
         Fighter fighter = fighters.get(id);
-        return fighter == null || (fighter.alive && !fighter.eliminated);
+        return fighter == null || fighter.state.canCapture();
     }
 
     /** Brings a player who just joined up to date with everyone's health. */
     synchronized void sendStateTo(Consumer<String> client) {
         for (Fighter fighter : fighters.values()) {
             client.accept(healthMessage(fighter));
-            if (fighter.eliminated) {
-                client.accept(eliminatedMessage(fighter));
-            } else if (!fighter.alive) {
-                client.accept(String.format("{\"type\":\"died\",\"target\":\"%s\",\"by\":\"\"}", fighter.id));
-            }
+            client.accept(stateMessage(fighter));
+            client.accept(weaponMessage(fighter));
         }
     }
 
@@ -248,12 +330,10 @@ final class Combat {
             }
         }
 
-        long nowMillis = System.currentTimeMillis();
+        // Timed states (healing, camouflage, dead, rapid fire) end by themselves.
         for (Fighter fighter : fighters.values()) {
-            if (!fighter.alive && !fighter.eliminated && fighter.respawnAtMillis > 0
-                    && nowMillis >= fighter.respawnAtMillis) {
-                respawn(fighter);
-            }
+            fighter.state.update(fighter);
+            fighter.weapon.update(fighter);
         }
     }
 
@@ -336,7 +416,7 @@ final class Combat {
     // ------------------------------------------------------------------ health, death, respawn
 
     private void damage(Fighter fighter, int amount, String attackerId) {
-        if (!fighter.alive) {
+        if (!fighter.state.canBeHit()) {
             return;
         }
         fighter.health = Math.max(0, fighter.health - amount);
@@ -346,29 +426,21 @@ final class Combat {
         }
     }
 
+    /** Dead -> respawn after 5 s, or Eliminated with no bases: DeadState decides on the next ticks. */
     private void die(Fighter fighter, String attackerId) {
-        fighter.alive = false;
         broadcast.accept(String.format("{\"type\":\"died\",\"target\":\"%s\",\"by\":\"%s\"}", fighter.id, attackerId));
         System.out.println("[server] " + attackerId + " destroyed " + fighter.id);
-        if (chooseRespawnBase(fighter.team) == null) {
-            eliminate(fighter);   // no bases left: game over for this player
-        } else {
-            fighter.respawnAtMillis = System.currentTimeMillis() + RESPAWN_MILLIS;
-        }
+        fighter.state.destroyed(fighter);
+        fighter.weapon.tankDestroyed(fighter);
     }
 
+    /** Called by DeadState when the 5 s are over and the team still has a base. */
     private void respawn(Fighter fighter) {
-        fighter.respawnAtMillis = 0;
-        Base base = chooseRespawnBase(fighter.team);   // checked again: bases may have changed in 5 s
-        if (base == null) {
-            eliminate(fighter);
-            return;
-        }
+        Base base = chooseRespawnBase(fighter.team);
         int size = stats(fighter.tankType).getSize();
         fighter.x = base.getX() + (base.getWidth() - size) / 2;
         fighter.y = base.getY() + (base.getHeight() - size) / 2;
         fighter.health = fighter.maxHealth;
-        fighter.alive = true;
         broadcast.accept(String.format("{\"type\":\"respawn\",\"target\":\"%s\",\"px\":%d,\"py\":%d,\"hp\":%d,\"max\":%d}",
                 fighter.id, fighter.x, fighter.y, fighter.health, fighter.maxHealth));
         System.out.println("[server] " + fighter.id + " respawned at base " + base.getX() + "," + base.getY());
@@ -389,14 +461,6 @@ final class Combat {
         return owned.isEmpty() ? null : owned.get(random.nextInt(owned.size()));
     }
 
-    private void eliminate(Fighter fighter) {
-        fighter.alive = false;
-        fighter.eliminated = true;
-        fighter.respawnAtMillis = 0;
-        broadcast.accept(eliminatedMessage(fighter));
-        System.out.println("[server] " + fighter.id + " eliminated: team " + fighter.team + " has no bases");
-    }
-
     // ------------------------------------------------------------------ helpers
 
     private void broadcastHealth(Fighter fighter) {
@@ -408,8 +472,19 @@ final class Combat {
                 fighter.id, fighter.health, fighter.maxHealth);
     }
 
-    private String eliminatedMessage(Fighter fighter) {
-        return String.format("{\"type\":\"eliminated\",\"target\":\"%s\",\"team\":\"%s\"}", fighter.id, fighter.team);
+    /** "left" = milliseconds until a timed state ends by itself. */
+    private String stateMessage(Fighter fighter) {
+        return String.format("{\"type\":\"tankState\",\"target\":\"%s\",\"state\":\"%s\",\"left\":%d}",
+                fighter.id, fighter.state.getName(), fighter.state.millisLeft());
+    }
+
+    private String weaponMessage(Fighter fighter) {
+        return String.format("{\"type\":\"weaponState\",\"target\":\"%s\",\"state\":\"%s\",\"left\":%d}",
+                fighter.id, fighter.weapon.getName(), fighter.weapon.millisLeft());
+    }
+
+    private String inventoryMessage(Fighter fighter) {
+        return String.format("{\"type\":\"inventory\",\"target\":\"%s\",\"medkits\":%d}", fighter.id, fighter.medkits);
     }
 
     /** One built tank per type, used only for its stats (size, health, cannon). */

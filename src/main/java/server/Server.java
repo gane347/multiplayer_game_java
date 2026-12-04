@@ -136,6 +136,12 @@ public class Server extends WebSocketServer implements ISubject {
             }
             return;
         }
+        if (message.contains("\"type\":\"useMedkit\"")) {
+            if (observers.contains(client)) {
+                combat.onUseMedkit(message);
+            }
+            return;
+        }
         if (message.contains("\"type\":\"disconnect\"")) {
             disconnect(client);
             return;
@@ -252,7 +258,7 @@ public class Server extends WebSocketServer implements ISubject {
 
         for (String playerMessage : playerMessages.values()) {
             if (playerMessage == null || !playerMessage.contains("\"type\":\"position\"")) continue;
-            if (!combat.canCapture(extractId(playerMessage))) continue; // destroyed tanks can't capture
+            if (!combat.canCapture(extractId(playerMessage))) continue; // the tank state decides (dead/camouflaged can't capture)
 
             Matcher xMatcher = X_PATTERN.matcher(playerMessage);
             Matcher yMatcher = Y_PATTERN.matcher(playerMessage);
@@ -402,11 +408,15 @@ public class Server extends WebSocketServer implements ISubject {
         }
         String artifactId = matcher.group(1);
         String playerId = extractId(message);
+        if (!combat.canPickUp(playerId)) {
+            return;   // dead or healing: the artifact stays on the map
+        }
         Artifact artifact = artifacts.remove(artifactId);
         if (artifact != null) {
             notifyAll(String.format("{\"type\":\"artifactRemove\",\"artifactId\":\"%s\",\"by\":\"%s\"}",
                     artifactId, playerId));
             System.out.println("[server] " + playerId + " picked up " + artifact.getType() + " " + artifactId);
+            combat.onArtifactPicked(playerId, artifact);
         }
     }
 
