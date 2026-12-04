@@ -29,6 +29,11 @@ import shared.tank.Tank;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
 import shared.tank.BlueTankAbstractFactory;
+import shared.tank.state.AliveState;
+import shared.tank.state.EliminatedState;
+import shared.tank.state.NormalWeaponState;
+import shared.tank.state.TankState;
+import shared.tank.state.WeaponState;
 
 public final class Session implements shared.IObserver {
     public static final int PANEL_W = 800;
@@ -58,6 +63,9 @@ public final class Session implements shared.IObserver {
     private static final Pattern HP_PATTERN = Pattern.compile("\"hp\"\\s*:\\s*(\\d+)");
     private static final Pattern MAX_PATTERN = Pattern.compile("\"max\"\\s*:\\s*(\\d+)");
     private static final long RESPAWN_MILLIS = 5000;
+    private static final Pattern STATE_PATTERN = Pattern.compile("\"state\"\\s*:\\s*\"([a-z]+)\"");
+    private static final Pattern LEFT_PATTERN = Pattern.compile("\"left\"\\s*:\\s*(\\d+)");
+    private static final Pattern MEDKITS_PATTERN = Pattern.compile("\"medkits\"\\s*:\\s*(\\d+)");
     private static final Pattern HULL_PATTERN = Pattern.compile("\"hull\"\\s*:\\s*(-?[0-9.]+)");
     private static final Pattern TURRET_PATTERN = Pattern.compile("\"turret\"\\s*:\\s*(-?[0-9.]+)");
     private static final double HULL_TURN_PER_TICK = 0.3;   // radians per movement step (~17 degrees)
@@ -109,7 +117,13 @@ public final class Session implements shared.IObserver {
     private volatile long respawnAtMillis;
     private volatile long lastShotMillis;
 
-    private volatile double hullAngle;
+    private final Map<String, TankState> tankStates = new ConcurrentHashMap<>();
+    private volatile long myStateEndsAt;
+    private volatile WeaponState myWeapon = new NormalWeaponState();
+    private volatile long myWeaponEndsAt;
+    private volatile int medkits;
+
+    private volatile double hullAngle;       // radians, 0 = right, PI/2 = down
     private volatile double turretAngle;
     private volatile double lastSentTurretAngle;
     private volatile long lastAimSendMillis;
@@ -257,11 +271,11 @@ public final class Session implements shared.IObserver {
      * requests that would obviously be refused because the cannon is still reloading.
      */
     public void fire(double angle) {
-        if (team == null || !ready || !isAlive()) {
+        if (team == null || !ready || !isAlive() || !getMyState().canFire()) {
             return;
         }
         long now = System.currentTimeMillis();
-        if (now - lastShotMillis < currentTank.getCannon().getReloadMillis()) {
+        if (now - lastShotMillis < getReloadMillis()) {
             return;
         }
         lastShotMillis = now;
@@ -288,7 +302,46 @@ public final class Session implements shared.IObserver {
     /** 0 = just fired, 1 = ready to fire. */
     public double getReloadProgress() {
         double elapsed = System.currentTimeMillis() - lastShotMillis;
-        return Math.min(1.0, elapsed / currentTank.getCannon().getReloadMillis());
+        return Math.min(1.0, elapsed / getReloadMillis());
+    }
+
+    private long getReloadMillis() {
+        return Math.round(currentTank.getCannon().getReloadMillis() * myWeapon.reloadMultiplier());
+    }
+
+    public void useMedkit() {
+        if (team != null && ready && medkits > 0) {
+            send(String.format("{\"type\":\"useMedkit\",\"id\":\"%s\"}", playerId));
+        }
+    }
+
+    public TankState getMyState() {
+        return getTankState(playerId);
+    }
+
+    public TankState getTankState(String id) {
+        TankState state = id == null ? null : tankStates.get(id);
+        return state == null ? new AliveState() : state;
+    }
+
+    public int getStateSecondsLeft() {
+        return secondsUntil(myStateEndsAt);
+    }
+
+    public WeaponState getWeaponState() {
+        return myWeapon;
+    }
+
+    public int getWeaponSecondsLeft() {
+        return secondsUntil(myWeaponEndsAt);
+    }
+
+    public int getMedkits() {
+        return medkits;
+    }
+
+    private static int secondsUntil(long millis) {
+        return (int) Math.max(0, Math.ceil((millis - System.currentTimeMillis()) / 1000.0));
     }
 
     public boolean isAlive() {
@@ -385,8 +438,9 @@ public final class Session implements shared.IObserver {
     }
 
     public void move(boolean up, boolean down, boolean left, boolean right) {
-        if (!isAlive()) {
-            return;
+        TankState state = getMyState();
+        if (!isAlive() || !state.canMove()) {
+            return;   // dead, or standing still while healing
         }
         int horizontalDirection = (right ? 1 : 0) - (left ? 1 : 0);
         int verticalDirection = (down ? 1 : 0) - (up ? 1 : 0);
@@ -399,7 +453,7 @@ public final class Session implements shared.IObserver {
         hullAngle += Math.max(-HULL_TURN_PER_TICK, Math.min(HULL_TURN_PER_TICK, turn));
 
         int size = currentTank.getSize();
-        double step = currentTank.getCurrentSpeed();
+        double step = currentTank.getCurrentSpeed() * state.speedMultiplier();
         double nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
         double nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
 
@@ -416,7 +470,7 @@ public final class Session implements shared.IObserver {
     }
 
     private void checkArtifactPickup() {
-        if (team == null || !isAlive()) {
+        if (team == null || !isAlive() || !getMyState().canPickUp()) {
             return;
         }
         Rectangle playerBounds = new Rectangle(getMyX(), getMyY(), currentTank.getSize(), currentTank.getSize());
@@ -544,8 +598,16 @@ public final class Session implements shared.IObserver {
             handleRespawn(message);
             return;
         }
-        if (message.contains("\"type\":\"eliminated\"")) {
-            handleEliminated(message);
+        if (message.contains("\"type\":\"tankState\"")) {
+            handleTankState(message);
+            return;
+        }
+        if (message.contains("\"type\":\"weaponState\"")) {
+            handleWeaponState(message);
+            return;
+        }
+        if (message.contains("\"type\":\"inventory\"")) {
+            handleInventory(message);
             return;
         }
         if (message.contains("\"type\":\"baseCaptureProgress\"")) {
@@ -580,6 +642,7 @@ public final class Session implements shared.IObserver {
             health.remove(id);
             destroyedPlayers.remove(id);
             eliminatedPlayers.remove(id);
+            tankStates.remove(id);
             connectionObservers.forEach(observer -> observer.onPlayerDisconnected(id));
         } else {
             PlayerState previous = otherPlayers.get(id);
@@ -779,15 +842,40 @@ public final class Session implements shared.IObserver {
         updateListener.run();
     }
 
-    private void handleEliminated(String message) {
-        String target = find(TARGET_PATTERN, message);
-        if (target == null) {
+    private void handleTankState(String message) {
+        String target = find(TARGET_PATTERN, message), stateName = find(STATE_PATTERN, message);
+        String left = find(LEFT_PATTERN, message);
+        if (target == null || stateName == null) {
             return;
         }
-        eliminatedPlayers.add(target);
-        destroyedPlayers.add(target);
-        log(name(target) + " is out: no bases left");
+        TankState state = TankState.named(stateName);
+        tankStates.put(target, state);
+        if (target.equals(playerId)) {
+            myStateEndsAt = System.currentTimeMillis() + (left == null ? 0 : Long.parseLong(left));
+        }
+        if (EliminatedState.NAME.equals(stateName) && eliminatedPlayers.add(target)) {
+            destroyedPlayers.add(target);
+            log(name(target) + " is out: no bases left");
+        }
         updateListener.run();
+    }
+
+    private void handleWeaponState(String message) {
+        String target = find(TARGET_PATTERN, message), stateName = find(STATE_PATTERN, message);
+        String left = find(LEFT_PATTERN, message);
+        if (playerId != null && playerId.equals(target) && stateName != null) {
+            myWeapon = WeaponState.named(stateName);
+            myWeaponEndsAt = System.currentTimeMillis() + (left == null ? 0 : Long.parseLong(left));
+            updateListener.run();
+        }
+    }
+
+    private void handleInventory(String message) {
+        String target = find(TARGET_PATTERN, message), count = find(MEDKITS_PATTERN, message);
+        if (playerId != null && playerId.equals(target) && count != null) {
+            medkits = Integer.parseInt(count);
+            updateListener.run();
+        }
     }
 
     private void log(String text) {

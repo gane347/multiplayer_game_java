@@ -48,6 +48,9 @@ import shared.map.RespawnBeacon;
 import shared.map.Wall;
 import shared.tank.Engine;
 import shared.tank.Tank;
+import shared.tank.state.HealingState;
+import shared.tank.state.RapidFireState;
+import shared.tank.state.TankState;
 
 import client.decorators.BasicBaseDisplay;
 import client.decorators.BaseGroundColorDecorator;
@@ -164,6 +167,11 @@ public final class VisualGraphics extends JFrame {
         bindGameKey("select-medium-tank", KeyEvent.VK_2, () -> executeTankChange("medium"));
         bindGameKey("select-heavy-tank", KeyEvent.VK_3, () -> executeTankChange("heavy"));
         bindGameKey("undo-tank-change", KeyEvent.VK_Z, this::undoLastTankChange);
+        bindGameKey("use-medkit", KeyEvent.VK_E, () -> {
+            if (gameStarted) {
+                session.useMedkit();
+            }
+        });
         session.setUpdateListener(this::scheduleRefresh);
         session.addConnectionObserver(new ConnectionObserver() {
             @Override
@@ -463,11 +471,14 @@ public final class VisualGraphics extends JFrame {
 
             Tank myTank = session.getCurrentTank();
             Composite oldComposite = graphics2D.getComposite();
+            TankState myState = session.getMyState();
             if (session.isAlive()) {
-                graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, myTank.getOpacity()));
+                float myAlpha = myTank.getOpacity() * Math.max(0.5f, myState.visibility());
+                graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, myAlpha));
                 drawTank(graphics2D, session.getMyX(), session.getMyY(), session.getTeam(), myTank,
                         session.getPlayerId() + " (you)", session.getHullAngle(), session.getTurretAngle());
                 graphics2D.setComposite(oldComposite);
+                drawStateEffect(graphics2D, session.getMyX(), session.getMyY(), myTank.getSize(), myState);
                 Session.HealthState mine = session.getMyHealth();
                 drawHealthBar(graphics2D, session.getMyX(), session.getMyY(), myTank.getSize(), mine.hp(), mine.max());
             }
@@ -479,14 +490,17 @@ public final class VisualGraphics extends JFrame {
                 }
                 Tank remoteTank = session.getDisplayTank(player);
                 session.applyTerrain(remoteTank, player.x(), player.y());
-                graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, remoteTank.getOpacity()));
+                TankState theirState = session.getTankState(entry.getKey());
+                float alpha = remoteTank.getOpacity() * theirState.visibility();
+                graphics2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
                 drawTank(graphics2D, player.x(), player.y(), player.team(), remoteTank,
                         entry.getKey(), player.hullAngle(), player.turretAngle());
-                graphics2D.setComposite(oldComposite);
                 Session.HealthState theirs = session.getHealthOf(entry.getKey());
                 int max = theirs == null ? remoteTank.getMaxHealth() : theirs.max();
                 drawHealthBar(graphics2D, player.x(), player.y(), remoteTank.getSize(),
-                        theirs == null ? max : theirs.hp(), max);
+                        theirs == null ? max : theirs.hp(), max);   // faded too, so it doesn't give them away
+                graphics2D.setComposite(oldComposite);
+                drawStateEffect(graphics2D, player.x(), player.y(), remoteTank.getSize(), theirState);
             }
 
             drawBullets(graphics2D);
@@ -503,12 +517,37 @@ public final class VisualGraphics extends JFrame {
             graphics2D.drawString("Cannon: " + myTank.getCannon().getName(), 15, 108);
             drawReloadBar(graphics2D, 15, 114);
             graphics2D.setColor(Color.BLACK);
-            graphics2D.drawString("1: Light   2: Medium   3: Heavy   Left mouse: fire", 15, 138);
+            graphics2D.drawString("State: " + stateText(myState), 15, 138);
+            String fireRate = session.getWeaponState() instanceof RapidFireState
+                    ? "RAPID FIRE " + session.getWeaponSecondsLeft() + " s" : "normal";
+            graphics2D.drawString("Medkits: " + session.getMedkits() + "   Fire rate: " + fireRate, 15, 160);
+            graphics2D.drawString("1/2/3: tank   E: use medkit   Left mouse: fire", 15, 182);
 
             if (session.isEliminated()) {
                 drawOverlay(graphics2D, "GAME OVER", "Your team has no bases left. You lose.");
             } else if (!session.isAlive()) {
                 drawOverlay(graphics2D, "DESTROYED", "Respawning in " + session.getRespawnSecondsLeft() + " s");
+            }
+        }
+
+        private String stateText(TankState state) {
+            String name = state.getName().toUpperCase();
+            int left = session.getStateSecondsLeft();
+            return switch (state.getName()) {
+                case "healing" -> name + " " + left + " s (can't move or fire)";
+                case "camouflaged" -> name + " " + left + " s (faster, no capturing)";
+                default -> name;
+            };
+        }
+
+        private void drawStateEffect(Graphics2D g, int x, int y, int size, TankState state) {
+            if (state instanceof HealingState) {
+                double pulse = (System.currentTimeMillis() % 600) / 600.0;
+                int r = (int) Math.round(size * (0.75 + 0.25 * pulse));
+                int cx = x + size / 2, cy = y + size / 2;
+                g.setColor(new Color(40, 200, 90));
+                g.drawOval(cx - r, cy - r, r * 2, r * 2);
+                g.drawString("+", cx - 3, y - 16);
             }
         }
 
@@ -525,7 +564,8 @@ public final class VisualGraphics extends JFrame {
             double progress = session.getReloadProgress();
             g.setColor(new Color(200, 200, 200));
             g.fillRect(x, y, 120, 6);
-            g.setColor(progress >= 1 ? new Color(60, 160, 75) : new Color(120, 120, 120));
+            boolean rapid = session.getWeaponState() instanceof RapidFireState;
+            g.setColor(progress >= 1 ? new Color(60, 160, 75) : rapid ? new Color(225, 150, 30) : new Color(120, 120, 120));
             g.fillRect(x, y, (int) Math.round(120 * progress), 6);
         }
 
