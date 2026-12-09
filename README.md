@@ -47,10 +47,10 @@ Click the window, then use the arrow keys — your dot is **blue**, the other
 player's dot is **red**, and it updates live as they move.
 
 ## How it works
-- `server.Server` — a `WebSocketServer` that keeps a set of open
-  connections and simply re-broadcasts every JSON message it receives to
-  every *other* connected client. It doesn't need to know anything about
-  "players" — it's a dumb relay.
+- `server.Server` — a `WebSocketServer` that manages connections, parses
+  incoming message types, and relays player updates.
+- `server.GameMediator` — coordinates gameplay state across combat, artifacts,
+  base captures, and scores, then broadcasts game events to connected clients.
 - `client.Client` — a `WebSocketClient` + Swing `JFrame`. Arrow keys
   update the local player's `(x, y)`, which is immediately sent as
   `{"id":"Player1","x":123,"y":456}`. Any message received from the server
