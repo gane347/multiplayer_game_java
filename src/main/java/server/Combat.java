@@ -16,6 +16,11 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import server.pickup.AmmoBoxSlot;
+import server.pickup.ArtifactSlot;
+import server.pickup.CamouflageSlot;
+import server.pickup.MedicBagSlot;
+import server.pickup.PassThroughSlot;
 import shared.artifact.Artifact;
 import shared.map.Base;
 import shared.map.MapObject;
@@ -146,6 +151,7 @@ final class Combat {
 
     private final shared.map.Map map;
     private final Consumer<String> broadcast;
+    private final ArtifactSlot artifactSlots = new CamouflageSlot();
     private final TankFactory tankFactory = new DefaultTankFactory();
     private final java.util.Map<String, Tank> tankStats = new HashMap<>();
     private final java.util.Map<String, Base> homeBases = new HashMap<>();
@@ -166,6 +172,9 @@ final class Combat {
      * @param broadcast sends a message to every connected player
      */
     Combat(shared.map.Map map, Consumer<String> broadcast) {
+        artifactSlots.setNextChain(new MedicBagSlot())
+                .setNextChain(new AmmoBoxSlot())
+                .setNextChain(new PassThroughSlot());
         this.map = map;
         this.broadcast = broadcast;
         for (MapObject object : map.getObjects()) {
@@ -274,7 +283,7 @@ final class Combat {
     synchronized void onArtifactPicked(String id, Artifact artifact) {
         Fighter fighter = fighters.get(id);
         if (fighter != null) {
-            artifact.pickedUpBy(fighter.states);
+            artifactSlots.handle(artifact, fighter.states);
         }
     }
 
