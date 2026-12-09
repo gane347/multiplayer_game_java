@@ -1,14 +1,6 @@
 package shared.tank.state;
 
-public interface TankContext {
-
-    TankState getState();
-
-    void setState(TankState next);
-
-    WeaponState getWeaponState();
-
-    void setWeaponState(WeaponState next);
+public interface TankActions {
 
     boolean isFullHealth();
 
@@ -21,4 +13,8 @@ public interface TankContext {
     boolean hasBaseToRespawnAt();
 
     void respawnAtBase();
+
+    void tankStateChanged(StateManager states);
+
+    void weaponStateChanged(StateManager states);
 }

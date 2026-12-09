@@ -1,7 +1,8 @@
 package shared.artifact;
 
 import java.awt.Color;
-import shared.tank.state.TankContext;
+
+import shared.tank.state.StateManager;
 
 public final class Camouflage extends Artifact {
     public Camouflage(String id, int x, int y) {
@@ -19,7 +20,7 @@ public final class Camouflage extends Artifact {
     }
 
     @Override
-    public void pickedUpBy(TankContext tank) {
-        tank.getState().camouflagePicked(tank);
+    public void pickedUpBy(StateManager states) {
+        states.camouflagePicked();
     }
 }

@@ -10,17 +10,13 @@ public interface WeaponState {
         return 0;
     }
 
-    default void ammoBoxPicked(TankContext tank) {
-        tank.setWeaponState(new RapidFireState());
+    default void ammoBoxPicked(StateManager manager) {
+        manager.changeWeaponState(StateManager.WeaponType.RAPID_FIRE);
     }
 
-    default void tankDestroyed(TankContext tank) {
+    default void tankDestroyed(StateManager manager) {
     }
 
-    default void update(TankContext tank) {
-    }
-
-    static WeaponState named(String name) {
-        return RapidFireState.NAME.equals(name) ? new RapidFireState() : new NormalWeaponState();
+    default void update(StateManager manager) {
     }
 }

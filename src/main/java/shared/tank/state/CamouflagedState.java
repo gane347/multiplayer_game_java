@@ -1,12 +1,12 @@
 package shared.tank.state;
+import shared.tank.state.StateManager.StateType;
 
 public final class CamouflagedState implements TankState {
-    public static final String NAME = "camouflaged";
     static final long DURATION_MILLIS = 12_000;
 
     private final long endsAt = System.currentTimeMillis() + DURATION_MILLIS;
 
-    @Override public String getName() { return NAME; }
+    @Override public String getName() { return "camouflaged"; }
     @Override public boolean canMove() { return true; }
     @Override public boolean canFire() { return true; }
     @Override public boolean canCapture() { return false; }
@@ -21,26 +21,26 @@ public final class CamouflagedState implements TankState {
     }
 
     @Override
-    public void fired(TankContext tank) {
-        tank.setState(new AliveState());
+    public void fired(StateManager manager) {
+        manager.changeState(StateType.ALIVE);
     }
 
     @Override
-    public void camouflagePicked(TankContext tank) {
-        tank.setState(new CamouflagedState());   // starts the 12 s again
+    public void camouflagePicked(StateManager manager) {
+        manager.changeState(StateType.CAMOUFLAGED);   // a new CamouflagedState: the 12 s start again
     }
 
     @Override
-    public void useMedkit(TankContext tank) {
-        if (!tank.isFullHealth() && tank.takeMedkit()) {
-            tank.setState(new HealingState());
+    public void useMedkit(StateManager manager) {
+        if (!manager.getTank().isFullHealth() && manager.getTank().takeMedkit()) {
+            manager.changeState(StateType.HEALING);
         }
     }
 
     @Override
-    public void update(TankContext tank) {
+    public void update(StateManager manager) {
         if (millisLeft() == 0) {
-            tank.setState(new AliveState());
+            manager.changeState(StateType.ALIVE);
         }
     }
 }

@@ -1,12 +1,13 @@
 package shared.tank.state;
 
+import shared.tank.state.StateManager.StateType;
+
 public final class DeadState implements TankState {
-    public static final String NAME = "dead";
     static final long RESPAWN_MILLIS = 5000;
 
     private final long respawnAt = System.currentTimeMillis() + RESPAWN_MILLIS;
 
-    @Override public String getName() { return NAME; }
+    @Override public String getName() { return "dead"; }
     @Override public boolean canMove() { return false; }
     @Override public boolean canFire() { return false; }
     @Override public boolean canCapture() { return false; }
@@ -21,17 +22,18 @@ public final class DeadState implements TankState {
     }
 
     @Override
-    public void destroyed(TankContext tank) {
+    public void destroyed(StateManager manager) {
         // already destroyed
     }
 
     @Override
-    public void update(TankContext tank) {
+    public void update(StateManager manager) {
+        TankActions tank = manager.getTank();
         if (!tank.hasBaseToRespawnAt()) {
-            tank.setState(new EliminatedState());
+            manager.changeState(StateType.ELIMINATED);
         } else if (millisLeft() == 0) {
             tank.respawnAtBase();
-            tank.setState(new AliveState());
+            manager.changeState(StateType.ALIVE);
         }
     }
 }

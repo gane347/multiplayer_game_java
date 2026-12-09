@@ -29,9 +29,9 @@ import shared.tank.Tank;
 import shared.tank.TankAbstractFactory;
 import shared.tank.RedTankAbstractFactory;
 import shared.tank.BlueTankAbstractFactory;
-import shared.tank.state.AliveState;
-import shared.tank.state.EliminatedState;
-import shared.tank.state.NormalWeaponState;
+import shared.tank.state.StateManager;
+import shared.tank.state.StateManager.StateType;
+import shared.tank.state.StateManager.WeaponType;
 import shared.tank.state.TankState;
 import shared.tank.state.WeaponState;
 
@@ -63,7 +63,7 @@ public final class Session implements shared.IObserver {
     private static final Pattern HP_PATTERN = Pattern.compile("\"hp\"\\s*:\\s*(\\d+)");
     private static final Pattern MAX_PATTERN = Pattern.compile("\"max\"\\s*:\\s*(\\d+)");
     private static final long RESPAWN_MILLIS = 5000;
-    private static final Pattern STATE_PATTERN = Pattern.compile("\"state\"\\s*:\\s*\"([a-z]+)\"");
+    private static final Pattern STATE_PATTERN = Pattern.compile("\"state\"\\s*:\\s*\"([a-z_]+)\"");
     private static final Pattern LEFT_PATTERN = Pattern.compile("\"left\"\\s*:\\s*(\\d+)");
     private static final Pattern MEDKITS_PATTERN = Pattern.compile("\"medkits\"\\s*:\\s*(\\d+)");
     private static final Pattern HULL_PATTERN = Pattern.compile("\"hull\"\\s*:\\s*(-?[0-9.]+)");
@@ -119,7 +119,7 @@ public final class Session implements shared.IObserver {
 
     private final Map<String, TankState> tankStates = new ConcurrentHashMap<>();
     private volatile long myStateEndsAt;
-    private volatile WeaponState myWeapon = new NormalWeaponState();
+    private volatile WeaponState myWeapon = StateManager.create(WeaponType.NORMAL);
     private volatile long myWeaponEndsAt;
     private volatile int medkits;
 
@@ -321,7 +321,7 @@ public final class Session implements shared.IObserver {
 
     public TankState getTankState(String id) {
         TankState state = id == null ? null : tankStates.get(id);
-        return state == null ? new AliveState() : state;
+        return state == null ? StateManager.create(StateType.ALIVE) : state;
     }
 
     public int getStateSecondsLeft() {
@@ -848,12 +848,12 @@ public final class Session implements shared.IObserver {
         if (target == null || stateName == null) {
             return;
         }
-        TankState state = TankState.named(stateName);
+        TankState state = StateManager.stateNamed(stateName);
         tankStates.put(target, state);
         if (target.equals(playerId)) {
             myStateEndsAt = System.currentTimeMillis() + (left == null ? 0 : Long.parseLong(left));
         }
-        if (EliminatedState.NAME.equals(stateName) && eliminatedPlayers.add(target)) {
+        if (StateType.ELIMINATED.name().equalsIgnoreCase(stateName) && eliminatedPlayers.add(target)) {
             destroyedPlayers.add(target);
             log(name(target) + " is out: no bases left");
         }
@@ -864,7 +864,7 @@ public final class Session implements shared.IObserver {
         String target = find(TARGET_PATTERN, message), stateName = find(STATE_PATTERN, message);
         String left = find(LEFT_PATTERN, message);
         if (playerId != null && playerId.equals(target) && stateName != null) {
-            myWeapon = WeaponState.named(stateName);
+            myWeapon = StateManager.weaponStateNamed(stateName);
             myWeaponEndsAt = System.currentTimeMillis() + (left == null ? 0 : Long.parseLong(left));
             updateListener.run();
         }
@@ -886,6 +886,7 @@ public final class Session implements shared.IObserver {
         return id.equals(playerId) ? "You" : id;
     }
 
+    /** Shortest signed turn from 'from' to 'to', between -PI and PI. */
     private static double angleDifference(double to, double from) {
         double difference = (to - from) % (2 * Math.PI);
         if (difference > Math.PI) {
