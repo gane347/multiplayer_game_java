@@ -97,31 +97,9 @@ public abstract class Tank implements Cloneable {
         copy.treads = new Treads(this.treads);
         copy.engine = this.engine.copy();
 
-        System.out.printf(
-                "Tank cloned:%n" +
-                "  Engine original: %s%n" +
-                "  Engine copy:     %s%n" +
-                "  Same engine:     %s%n" +
-                "  Treads original: %s%n" +
-                "  Treads copy:     %s%n" +
-                "  Same treads:     %s%n",
-                identity(this.engine),
-                identity(copy.engine),
-                this.engine == copy.engine,
-                identity(this.treads),
-                identity(copy.treads),
-                this.treads == copy.treads
-        );
-
         return copy;
     } catch (CloneNotSupportedException e) {
         throw new AssertionError("Tank must support cloning", e);
     }
-    }
-    
-    private static String identity(Object object) {
-        return object.getClass().getSimpleName()
-                + "@"
-                + Integer.toHexString(System.identityHashCode(object));
     }
 }
