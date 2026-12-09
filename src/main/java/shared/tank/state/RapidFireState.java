@@ -1,12 +1,13 @@
 package shared.tank.state;
 
+import shared.tank.state.StateManager.WeaponType;
+
 public final class RapidFireState implements WeaponState {
-    public static final String NAME = "rapid";
     static final long DURATION_MILLIS = 8000;
 
     private final long endsAt = System.currentTimeMillis() + DURATION_MILLIS;
 
-    @Override public String getName() { return NAME; }
+    @Override public String getName() { return "rapid_fire"; }
     @Override public double reloadMultiplier() { return 0.5; }
 
     @Override
@@ -15,14 +16,14 @@ public final class RapidFireState implements WeaponState {
     }
 
     @Override
-    public void tankDestroyed(TankContext tank) {
-        tank.setWeaponState(new NormalWeaponState());
+    public void tankDestroyed(StateManager manager) {
+        manager.changeWeaponState(WeaponType.NORMAL);
     }
 
     @Override
-    public void update(TankContext tank) {
+    public void update(StateManager manager) {
         if (millisLeft() == 0) {
-            tank.setWeaponState(new NormalWeaponState());
+            manager.changeWeaponState(WeaponType.NORMAL);
         }
     }
 }

@@ -18,29 +18,19 @@ public interface TankState {
         return 0;
     }
 
-    default void useMedkit(TankContext tank) {
+    default void useMedkit(StateManager manager) {
     }
 
-    default void camouflagePicked(TankContext tank) {
+    default void camouflagePicked(StateManager manager) {
     }
 
-    default void fired(TankContext tank) {
+    default void fired(StateManager manager) {
     }
 
-    default void destroyed(TankContext tank) {
-        tank.setState(new DeadState());
+    default void destroyed(StateManager manager) {
+        manager.changeState(StateManager.StateType.DEAD);
     }
 
-    default void update(TankContext tank) {
-    }
-
-    static TankState named(String name) {
-        return switch (name) {
-            case HealingState.NAME -> new HealingState();
-            case CamouflagedState.NAME -> new CamouflagedState();
-            case DeadState.NAME -> new DeadState();
-            case EliminatedState.NAME -> new EliminatedState();
-            default -> new AliveState();
-        };
+    default void update(StateManager manager) {
     }
 }

@@ -1,9 +1,8 @@
 package shared.tank.state;
 
 public final class EliminatedState implements TankState {
-    public static final String NAME = "eliminated";
 
-    @Override public String getName() { return NAME; }
+    @Override public String getName() { return "eliminated"; }
     @Override public boolean canMove() { return false; }
     @Override public boolean canFire() { return false; }
     @Override public boolean canCapture() { return false; }
@@ -13,7 +12,7 @@ public final class EliminatedState implements TankState {
     @Override public float visibility() { return 0f; }
 
     @Override
-    public void destroyed(TankContext tank) {
+    public void destroyed(StateManager manager) {
         // nothing can happen any more
     }
 }

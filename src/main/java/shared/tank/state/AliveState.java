@@ -1,9 +1,8 @@
 package shared.tank.state;
+import shared.tank.state.StateManager.StateType;
 
 public final class AliveState implements TankState {
-    public static final String NAME = "alive";
-
-    @Override public String getName() { return NAME; }
+    @Override public String getName() { return "alive"; }
     @Override public boolean canMove() { return true; }
     @Override public boolean canFire() { return true; }
     @Override public boolean canCapture() { return true; }
@@ -13,14 +12,14 @@ public final class AliveState implements TankState {
     @Override public float visibility() { return 1f; }
 
     @Override
-    public void useMedkit(TankContext tank) {
-        if (!tank.isFullHealth() && tank.takeMedkit()) {
-            tank.setState(new HealingState());
+    public void useMedkit(StateManager manager) {
+        if (!manager.getTank().isFullHealth() && manager.getTank().takeMedkit()) {
+            manager.changeState(StateType.HEALING);
         }
     }
 
     @Override
-    public void camouflagePicked(TankContext tank) {
-        tank.setState(new CamouflagedState());
+    public void camouflagePicked(StateManager manager) {
+        manager.changeState(StateType.CAMOUFLAGED);
     }
 }

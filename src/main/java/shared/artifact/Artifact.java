@@ -1,7 +1,7 @@
 package shared.artifact;
 
 import shared.map.MapObject;
-import shared.tank.state.TankContext;
+import shared.tank.state.StateManager;
 
 public abstract class Artifact extends MapObject {
     public static final int SIZE = 20;
@@ -19,5 +19,5 @@ public abstract class Artifact extends MapObject {
 
     public abstract String getType();
 
-    public abstract void pickedUpBy(TankContext tank);
+    public abstract void pickedUpBy(StateManager states);
 }
