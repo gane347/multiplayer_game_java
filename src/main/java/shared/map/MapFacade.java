@@ -8,7 +8,15 @@ import shared.tank.DefaultTerrainStrategy;
 import shared.tank.TerrainStrategy;
 
 public final class MapFacade {
-    private final Map map = new Map();
+    private final AbstractMap map;
+
+    public MapFacade() {
+        this(GameMapFactory.create());
+    }
+
+    public MapFacade(AbstractMap map) {
+        this.map = map;
+    }
 
     public List<MapObject> getObjects() {
         return map.getObjects();

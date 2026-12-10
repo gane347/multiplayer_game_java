@@ -149,7 +149,7 @@ final class Combat {
         }
     }
 
-    private final shared.map.Map map;
+    private final shared.map.AbstractMap map;
     private final Consumer<String> broadcast;
     private final ArtifactSlot artifactSlots = new CamouflageSlot();
     private final TankFactory tankFactory = new DefaultTankFactory();
@@ -171,7 +171,7 @@ final class Combat {
      * @param map       the server's map; its bases' owners are updated by base capture
      * @param broadcast sends a message to every connected player
      */
-    Combat(shared.map.Map map, Consumer<String> broadcast) {
+    Combat(shared.map.AbstractMap map, Consumer<String> broadcast) {
         artifactSlots.setNextChain(new MedicBagSlot())
                 .setNextChain(new AmmoBoxSlot())
                 .setNextChain(new PassThroughSlot());

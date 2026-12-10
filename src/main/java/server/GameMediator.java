@@ -15,7 +15,9 @@ import java.util.regex.Pattern;
 import shared.artifact.Artifact;
 import shared.artifact.ArtifactFactory;
 import shared.artifact.DefaultArtifactFactory;
+import shared.map.AbstractMap;
 import shared.map.Base;
+import shared.map.GameMapFactory;
 import shared.map.MapObject;
 
 public final class GameMediator {
@@ -29,9 +31,9 @@ public final class GameMediator {
     private static final Pattern TEAM_PATTERN = Pattern.compile("\"team\"\\s*:\\s*\"(red|blue)\"");
 
     private final Consumer<String> broadcast;
-    private final ArtifactFactory artifactFactory = new DefaultArtifactFactory();
+    private final ArtifactFactory artifactFactory;
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
-    private final shared.map.Map gameMap = new shared.map.Map();
+    private final AbstractMap gameMap;
     private final Map<String, Integer> teamScores = new ConcurrentHashMap<>();
     private final Map<String, String> playerPositions = new ConcurrentHashMap<>();
     private final Map<String, CaptureProgress> captureProgress = new ConcurrentHashMap<>();
@@ -49,7 +51,13 @@ public final class GameMediator {
     }
 
     public GameMediator(Consumer<String> broadcast) {
+        this(broadcast, GameMapFactory.create());
+    }
+
+    public GameMediator(Consumer<String> broadcast, AbstractMap gameMap) {
         this.broadcast = Objects.requireNonNull(broadcast, "broadcast");
+        this.gameMap = Objects.requireNonNull(gameMap, "gameMap");
+        this.artifactFactory = new DefaultArtifactFactory(gameMap);
         this.combat = new Combat(gameMap, this.broadcast);
         teamScores.put("red", 0);
         teamScores.put("blue", 0);

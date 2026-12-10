@@ -46,6 +46,18 @@ everything on one machine.)
 Click the window, then use the arrow keys — your dot is **blue**, the other
 player's dot is **red**, and it updates live as they move.
 
+## Choose a map
+The default map is `classic`. To use the alternative `icefield` map, set the
+same Java system property when starting the server and every client:
+
+```bash
+java "-Dgame.map=icefield" -cp target/dots-game.jar server.Server 8887
+java "-Dgame.map=icefield" -cp target/dots-game.jar client.Client Player1 ws://SERVER_IP:8887
+```
+
+Replace `Player1` with each client's player name. All clients and the server
+must use the same map.
+
 ## How it works
 - `server.Server` — a `WebSocketServer` that manages connections, parses
   incoming message types, and relays player updates.

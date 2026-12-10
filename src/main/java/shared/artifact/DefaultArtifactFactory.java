@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import shared.map.Map;
+import shared.map.AbstractMap;
+import shared.map.GameMapFactory;
 import shared.map.MapObject;
 
 public final class DefaultArtifactFactory implements ArtifactFactory {
@@ -14,15 +15,15 @@ public final class DefaultArtifactFactory implements ArtifactFactory {
     private static final int MAP_HEIGHT = 600;
     private static final int SPAWN_ATTEMPTS = 100;
 
-    private final Map map;
+    private final AbstractMap map;
     private final Random random = new Random();
     private final AtomicInteger nextId = new AtomicInteger(1);
 
     public DefaultArtifactFactory() {
-        this(new Map());
+        this(GameMapFactory.create());
     }
 
-    public DefaultArtifactFactory(Map map) {
+    public DefaultArtifactFactory(AbstractMap map) {
         this.map = map;
     }
 
