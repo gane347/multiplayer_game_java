@@ -9,46 +9,46 @@ public final class RuinsMap extends AbstractMap {
 
     @Override
     protected void addTerrain() {
-        addObject("mud", 100, 100, 180, 110, null);
-        addObject("mud", 520, 390, 180, 110, null);
-        addObject("water", 350, 80, 100, 135, null);
-        addObject("water", 350, 385, 100, 135, null);
-        addObject("bush", 120, 370, 75, 75, null);
-        addObject("bush", 605, 155, 75, 75, null);
-        addObject("ice", 290, 255, 75, 90, null);
-        addObject("ice", 435, 255, 75, 90, null);
+        addObject("mud", 300, 300, 540, 330, null);
+        addObject("mud", 1560, 1170, 540, 330, null);
+        addObject("water", 1050, 240, 300, 405, null);
+        addObject("water", 1050, 1155, 300, 405, null);
+        addObject("bush", 360, 1110, 225, 225, null);
+        addObject("bush", 1815, 465, 225, 225, null);
+        addObject("ice", 870, 765, 225, 270, null);
+        addObject("ice", 1305, 765, 225, 270, null);
     }
 
     @Override
     protected void addBoundaries() {
         int wallThickness = 14;
-        int mapWidth = 800;
-        int mapHeight = 600;
+        int mapWidth = getWidth();
+        int mapHeight = getHeight();
         addObject("wall", 0, 0, mapWidth, wallThickness, null);
         addObject("wall", 0, mapHeight - wallThickness, mapWidth, wallThickness, null);
         addObject("wall", 0, 0, wallThickness, mapHeight, null);
         addObject("wall", mapWidth - wallThickness, 0, wallThickness, mapHeight, null);
-        addObject("wall", 190, 225, 125, wallThickness, null);
-        addObject("wall", 485, 361, 125, wallThickness, null);
-        addObject("wall", 315, 225, wallThickness, 70, null);
-        addObject("wall", 470, 305, wallThickness, 70, null);
+        addObject("wall", 570, 675, 375, wallThickness, null);
+        addObject("wall", 1455, 1083, 375, wallThickness, null);
+        addObject("wall", 945, 675, wallThickness, 210, null);
+        addObject("wall", 1410, 915, wallThickness, 210, null);
     }
 
     @Override
     protected void addBases() {
         int baseWidth = 68;
         int baseHeight = 54;
-        addObject("base", 70, 273, baseWidth, baseHeight, "red");
-        addObject("base", 662, 273, baseWidth, baseHeight, "blue");
-        addObject("base", 366, 273, baseWidth, baseHeight, null);
-        addObject("base", 185, 125, baseWidth, baseHeight, null);
-        addObject("base", 547, 421, baseWidth, baseHeight, null);
+        addObject("base", 278, 873, baseWidth, baseHeight, "red");
+        addObject("base", 2054, 873, baseWidth, baseHeight, "blue");
+        addObject("base", 1166, 873, baseWidth, baseHeight, null);
+        addObject("base", 623, 429, baseWidth, baseHeight, null);
+        addObject("base", 1709, 1317, baseWidth, baseHeight, null);
     }
 
     @Override
     protected void addRespawnBeacons() {
         int beaconSize = 38;
-        addObject("respawnBeacon", 48, 210, beaconSize, beaconSize, "red");
-        addObject("respawnBeacon", 714, 360, beaconSize, beaconSize, "blue");
+        addObject("respawnBeacon", 182, 668, beaconSize, beaconSize, "red");
+        addObject("respawnBeacon", 2180, 1118, beaconSize, beaconSize, "blue");
     }
 }

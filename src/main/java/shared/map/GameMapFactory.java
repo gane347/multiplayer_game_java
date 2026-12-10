@@ -12,8 +12,12 @@ public final class GameMapFactory {
     private GameMapFactory() {
     }
 
+    public static String getMapName() {
+        return System.getProperty(MAP_PROPERTY, "classic").toLowerCase(Locale.ROOT);
+    }
+
     public static AbstractMap create() {
-        String mapName = System.getProperty(MAP_PROPERTY, "classic").toLowerCase(Locale.ROOT);
+        String mapName = getMapName();
         return switch (mapName) {
             case "classic" -> new ClassicMap();
             case "icefield" -> new IcefieldMap();

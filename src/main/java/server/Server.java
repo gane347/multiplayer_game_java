@@ -15,6 +15,7 @@ import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 
 import shared.IObserver;
+import shared.chat.ChatProtocol;
 /**
  * WebSocket transport and connection management for the multiplayer game.
  * GameMediator coordinates gameplay state and broadcasts resulting events.
@@ -25,6 +26,7 @@ public class Server extends WebSocketServer implements ISubject {
 
     private final Set<IObserver> observers = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Map<WebSocket, String> playerMessages = new ConcurrentHashMap<>();
+    private final Map<WebSocket, Long> lastChat = new ConcurrentHashMap<>();
     private final Map<String, WebSocket> playerConnections = new ConcurrentHashMap<>();
     private static final Pattern ID_PATTERN = Pattern.compile("\\\"id\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
     private final GameMediator gameMediator = new GameMediator(this::notifyAll);
@@ -50,6 +52,7 @@ public class Server extends WebSocketServer implements ISubject {
 
     @Override
     public void onClose(WebSocket conn, int code, String reason, boolean remote) {
+        lastChat.remove(conn);
         SocketObserver client = findObserver(conn);
         if (client != null) {
             detach(client);
@@ -81,32 +84,53 @@ public class Server extends WebSocketServer implements ISubject {
             return;
         }
         WebSocket conn = client.getConnection();
-        if (message.contains("\"type\":\"artifactPickup\"")) {
+        // Strict chat packet parsing comes before legacy packet dispatch.
+        if (message.startsWith("{\"type\":\"chat\"")) {
+            handleChat(client, message);
+            return;
+        }
+        String id = extractId(message);
+        // Bind gameplay messages to the connection's registered identity.
+        if (!message.startsWith("{\"type\":\"join\"") &&
+                (id == null || !id.equals(extractId(playerMessages.get(conn))))) return;
+        // NPC identifiers are server-owned and cannot be supplied by a client.
+        if (id != null && id.startsWith("npc-")) {
+            if (message.startsWith("{\"type\":\"join\"")) conn.send("{\"type\":\"usernameTaken\"}");
+            return;
+        }
+        if (message.startsWith("{\"type\":\"artifactPickup\"")) {
             gameMediator.handleArtifactPickup(message);
             return;
         }
-        if (message.contains("\"type\":\"fire\"")) {
+        if (message.startsWith("{\"type\":\"fire\"")) {
             if (observers.contains(client)) {
                 gameMediator.onFire(message);
             }
             return;
         }
-        if (message.contains("\"type\":\"useMedkit\"")) {
+        if (message.startsWith("{\"type\":\"useRewind\"")) {
+            if (observers.contains(client) && !gameMediator.onUseRewind(message)) {
+                client.update(ChatProtocol.encode("chatMessage",
+                        "[Rewind] Not available: need a charge, five seconds of history, a movable tank and a free destination."));
+            }
+            return;
+        }
+        if (message.startsWith("{\"type\":\"useMedkit\"")) {
             if (observers.contains(client)) {
                 gameMediator.onUseMedkit(message);
             }
             return;
         }
-        if (message.contains("\"type\":\"disconnect\"")) {
+        if (message.startsWith("{\"type\":\"disconnect\"")) {
             disconnect(client);
             return;
         }
-        if (message.contains("\"type\":\"join\"")) {
+        if (message.startsWith("{\"type\":\"join\"")) {
             String playerId = extractId(message);
-            if (playerId == null) {
-                return;
-            }
+            if (playerId == null || playerId.isBlank() || playerId.length()>80
+                    || playerId.indexOf('\\')>=0 || playerId.codePoints().anyMatch(Character::isISOControl)) return;
             synchronized (this) {
+                if (playerMessages.containsKey(conn)) return;
                 WebSocket existingConnection = playerConnections.putIfAbsent(playerId, conn);
                 if (existingConnection != null && existingConnection != conn) {
                     conn.send("{\"type\":\"usernameTaken\"}");
@@ -127,22 +151,49 @@ public class Server extends WebSocketServer implements ISubject {
                 notifyAllExcept(String.format("{\"type\":\"join\",\"id\":\"%s\"}", playerId), client);
             }
             return;
-        } if (message.contains("\"type\":\"team\"")
-                || message.contains("\"type\":\"position\"")) {
+        } if (message.startsWith("{\"type\":\"team\"")
+                || message.startsWith("{\"type\":\"position\"")) {
             if (!observers.contains(client)) {
                 return;
             }
-            playerMessages.put(conn, message);
-            if (message.contains("\"type\":\"position\"")) {
-                gameMediator.onPosition(message);
-                // Evaluate immediately for responsive UI; the scheduled ticker below
-                // continues capture timing even while every tank is standing still.
+            if (!gameMediator.isTeamAllowed(id,message)) return;
+            if (message.startsWith("{\"type\":\"position\"")) {
+                // Commit and relay only accepted positions, within Combat's lock.
+                gameMediator.onPosition(message, () -> {
+                    playerMessages.put(conn, message);
+                    notifyAllExcept(message, client);
+                });
+            } else {
+                playerMessages.put(conn, message);
+                notifyAllExcept(message, client);
             }
-            notifyAllExcept(message, client);
             return;
         }
     }
 
+
+    private void handleChat(SocketObserver client, String message) {
+        WebSocket connection = client.getConnection();
+        String id = extractId(playerMessages.get(connection));
+        if (id == null || playerConnections.get(id) != connection || !observers.contains(client)) return;
+        long now = System.nanoTime();
+        Long previous = lastChat.get(connection);
+        if (previous != null && now - previous < TimeUnit.MILLISECONDS.toNanos(200)) return;
+        lastChat.put(connection,now);
+        try {
+            String text = ChatProtocol.decode(message,"chat",256).strip();
+            // Chat messages are single-line, bounded text; no packet injection.
+            if (text.codePoints().anyMatch(Character::isISOControl)) throw new IllegalArgumentException("Invalid control character");
+            if (text.startsWith("/")) {
+                String result = gameMediator.onNpcCommand(id,text);
+                client.update(ChatProtocol.encode("chatMessage","[NPC] " + result));
+            } else {
+                notifyAll(ChatProtocol.encode("chatMessage",id + ": " + text));
+            }
+        } catch (IllegalArgumentException ex) {
+            client.update(ChatProtocol.encode("chatMessage","[Chat] " + ex.getMessage()));
+        }
+    }
 
     @Override
     public void attach(IObserver observer) {

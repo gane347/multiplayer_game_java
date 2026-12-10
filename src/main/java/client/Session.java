@@ -1,5 +1,8 @@
 package client;
 
+import shared.chat.ChatProtocol;
+import java.util.function.Consumer;
+
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.net.URI;
@@ -40,7 +43,7 @@ public final class Session implements shared.IObserver {
     public static final int PANEL_H = 600;
 
         private static final Pattern ID_PATTERN = Pattern.compile("\\\"id\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
-        private static final Pattern TEAM_PATTERN = Pattern.compile("\\\"team\\\"\\s*:\\s*\\\"(blue|red)\\\"");
+        private static final Pattern TEAM_PATTERN = Pattern.compile("\\\"team\\\"\\s*:\\s*\\\"(blue|red|neutral)\\\"");
         private static final Pattern POSITION_PATTERN = Pattern.compile(
             "\\\"x\\\"\\s*:\\s*(-?\\d+)\\s*,\\s*\\\"y\\\"\\s*:\\s*(-?\\d+)");
         private static final Pattern ARTIFACT_ID_PATTERN = Pattern.compile("\"artifactId\"\\s*:\\s*\"([^\"]+)\"");
@@ -48,7 +51,6 @@ public final class Session implements shared.IObserver {
     private static final Pattern TANK_PATTERN = Pattern.compile("\"tank\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern READY_PATTERN = Pattern.compile("\"ready\"\\s*:\\s*(true|false)");
     private static final Pattern ENGINE_PATTERN = Pattern.compile("\"engine\"\\s*:\\s*\"([^\"]+)\"");
-    // combat messages from the server
     private static final Pattern TARGET_PATTERN = Pattern.compile("\"target\"\\s*:\\s*\"([^\"]*)\"");
     private static final Pattern BY_PATTERN = Pattern.compile("\"by\"\\s*:\\s*\"([^\"]*)\"");
     private static final Pattern BULLET_ID_PATTERN = Pattern.compile("\"bulletId\"\\s*:\\s*\"([^\"]+)\"");
@@ -79,6 +81,7 @@ public final class Session implements shared.IObserver {
     private final ArtifactFactory artifactFactory = factories.createArtifactFactory();
     private final TankAbstractFactory redTankFactory = new RedTankAbstractFactory();
     private final TankAbstractFactory blueTankFactory = new BlueTankAbstractFactory();
+    private final TankAbstractFactory neutralTankFactory = new shared.tank.NeutralTankAbstractFactory();
     private volatile String selectedTankType = "medium";
     private volatile String selectedEngineType = "diesel";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
@@ -98,9 +101,9 @@ public final class Session implements shared.IObserver {
     public record BaseCaptureState(String team, double progress) {}
     private final Map<String, BaseCaptureState> baseCaptureStates = new ConcurrentHashMap<>();
     public BaseCaptureState getBaseCaptureState(int x, int y) { return baseCaptureStates.get(x + ":" + y); }
+    private volatile Consumer<String> chatListener = text -> {};
     private volatile Runnable updateListener = () -> { };
 
-    // ---- combat state (the server decides it; the client only shows it) ----
     public record HealthState(int hp, int max) {}
     public record BulletView(double x, double y, int radius, String team) {}
     public record ExplosionView(double x, double y, int radius, double progress) {}
@@ -122,8 +125,12 @@ public final class Session implements shared.IObserver {
     private volatile WeaponState myWeapon = StateManager.create(WeaponType.NORMAL);
     private volatile long myWeaponEndsAt;
     private volatile int medkits;
+    private volatile int rewindCharges;
+    private volatile long rewindEpoch;
+    private static final Pattern REWINDS_PATTERN = Pattern.compile("\"rewinds\"\\s*:\\s*(\\d+)");
+    private static final Pattern EPOCH_PATTERN = Pattern.compile("\"epoch\"\\s*:\\s*(\\d+)");
 
-    private volatile double hullAngle;       // radians, 0 = right, PI/2 = down
+    private volatile double hullAngle;       
     private volatile double turretAngle;
     private volatile double lastSentTurretAngle;
     private volatile long lastAimSendMillis;
@@ -135,6 +142,7 @@ public final class Session implements shared.IObserver {
 
     public void setup(String playerId, String serverUri) {
         instance.playerId = playerId;
+        rewindEpoch = 0; rewindCharges = 0;
         connect(serverUri);
     }
 
@@ -177,7 +185,7 @@ public final class Session implements shared.IObserver {
     }
 
     public Tank createTankForTeam(String playerTeam, String tankType, String engineType) {
-        TankAbstractFactory factory = "blue".equals(playerTeam) ? blueTankFactory : redTankFactory;
+        TankAbstractFactory factory = "neutral".equals(playerTeam) ? neutralTankFactory : "blue".equals(playerTeam) ? blueTankFactory : redTankFactory;
         Tank tank = factory.createTank(tankType);
         tank.setEngine(Engine.create(engineType));
         return tank;
@@ -193,7 +201,7 @@ public final class Session implements shared.IObserver {
         return ready;
     }
 
-    public void setReady(boolean isReady) {
+    public synchronized void setReady(boolean isReady) {
         if (isReady && team == null) {
             return;
         }
@@ -202,7 +210,7 @@ public final class Session implements shared.IObserver {
         updateListener.run();
     }
 
-    public void changeTank(String tankType) {
+    public synchronized void changeTank(String tankType) {
         if (!getTankFactory().getTankTypes().contains(tankType)) {
             return;
         }
@@ -214,7 +222,7 @@ public final class Session implements shared.IObserver {
         updateListener.run();
     }
 
-    public void changeEngine(String engineType) {
+    public synchronized void changeEngine(String engineType) {
         if (!Engine.TYPES.contains(engineType)) {
             return;
         }
@@ -244,13 +252,20 @@ public final class Session implements shared.IObserver {
     }
 
     public boolean isReadyToStart() {
-        if (!ready || otherPlayers.isEmpty()) {
+        Map<String, PlayerState> players = getOtherPlayers();
+        if (!ready || players.isEmpty()) {
             return false;
         }
-        return otherPlayers.values().stream().allMatch(PlayerState::ready);
+        return players.values().stream().allMatch(PlayerState::ready);
     }
 
     public Map<String, PlayerState> getOtherPlayers() {
+        Map<String, PlayerState> humans = new HashMap<>(otherPlayers);
+        humans.keySet().removeIf(id -> id.startsWith("npc-"));
+        return humans;
+    }
+
+    public Map<String, PlayerState> getRemoteTanks() {
         return new HashMap<>(otherPlayers);
     }
 
@@ -259,17 +274,14 @@ public final class Session implements shared.IObserver {
     }
 
     /** Shared client-side map state used by both game logic and rendering. */
+    public int getMapWidth() { return mapFacade.getWidth(); }
+    public int getMapHeight() { return mapFacade.getHeight(); }
+
     public List<MapObject> getMapObjects() {
         return mapFacade.getObjects();
     }
 
-    //  combat
-
-    /**
-     * Asks the server to fire at the given angle (radians, 0 = right, clockwise on screen).
-     * The server decides whether the shot happens and what it hits; this only skips
-     * requests that would obviously be refused because the cannon is still reloading.
-     */
+   
     public void fire(double angle) {
         if (team == null || !ready || !isAlive() || !getMyState().canFire()) {
             return;
@@ -291,7 +303,7 @@ public final class Session implements shared.IObserver {
         return turretAngle;
     }
 
-    public void setAim(double angle) {
+    public synchronized void setAim(double angle) {
         turretAngle = angle;
         long now = System.currentTimeMillis();
         if (Math.abs(angleDifference(angle, lastSentTurretAngle)) > 0.03 && now - lastAimSendMillis >= AIM_SEND_MILLIS) {
@@ -307,6 +319,14 @@ public final class Session implements shared.IObserver {
 
     private long getReloadMillis() {
         return Math.round(currentTank.getCannon().getReloadMillis() * myWeapon.reloadMultiplier());
+    }
+
+    public int getRewindCharges() { return rewindCharges; }
+
+    public void useRewind() {
+        if (team != null && ready && isAlive() && rewindCharges > 0) {
+            send(String.format("{\"type\":\"useRewind\",\"id\":\"%s\"}", playerId));
+        }
     }
 
     public void useMedkit() {
@@ -415,7 +435,7 @@ public final class Session implements shared.IObserver {
         return tankFor(player);
     }
 
-    public void chooseTeam(String selectedTeam) {
+    public synchronized void chooseTeam(String selectedTeam) {
         if (ready || (!"blue".equals(selectedTeam) && !"red".equals(selectedTeam))) {
             return;
         }
@@ -437,7 +457,7 @@ public final class Session implements shared.IObserver {
         this.updateListener = updateListener == null ? () -> { } : updateListener;
     }
 
-    public void move(boolean up, boolean down, boolean left, boolean right) {
+    public synchronized void move(boolean up, boolean down, boolean left, boolean right) {
         TankState state = getMyState();
         if (!isAlive() || !state.canMove()) {
             return;   // dead, or standing still while healing
@@ -454,8 +474,8 @@ public final class Session implements shared.IObserver {
 
         int size = currentTank.getSize();
         double step = currentTank.getCurrentSpeed() * state.speedMultiplier();
-        double nextX = clamp(myX + horizontalDirection * step, 0, PANEL_W - size);
-        double nextY = clamp(myY + verticalDirection * step, 0, PANEL_H - size);
+        double nextX = clamp(myX + horizontalDirection * step, 0, mapFacade.getWidth() - size);
+        double nextY = clamp(myY + verticalDirection * step, 0, mapFacade.getHeight() - size);
 
         if (canMoveTo((int) Math.round(nextX), getMyY())) {
             myX = nextX;
@@ -559,12 +579,12 @@ public final class Session implements shared.IObserver {
         }
     }
 
-    private void sendPosition() {
+    private synchronized void sendPosition() {
         lastSentTurretAngle = turretAngle;
         lastAimSendMillis = System.currentTimeMillis();
-        send(String.format(Locale.ROOT, "{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"engine\":\"%s\",\"ready\":%b,\"hull\":%.3f,\"turret\":%.3f}",
+        send(String.format(Locale.ROOT, "{\"type\":\"position\",\"id\":\"%s\",\"x\":%d,\"y\":%d,\"team\":\"%s\",\"tank\":\"%s\",\"engine\":\"%s\",\"ready\":%b,\"hull\":%.3f,\"turret\":%.3f,\"epoch\":%d}",
                 playerId, getMyX(), getMyY(), team == null ? "" : team, currentTank.getType(),
-                currentTank.getEngine().getType(), ready, hullAngle, turretAngle));
+                currentTank.getEngine().getType(), ready, hullAngle, turretAngle, rewindEpoch));
     }
 
     private void sendTeamSelection() {
@@ -577,7 +597,21 @@ public final class Session implements shared.IObserver {
         }
     }
 
+    public void setChatListener(Consumer<String> listener) {
+        chatListener = listener == null ? text -> {} : listener;
+    }
+
+    public void sendChat(String text) {
+        if (text == null || text.isBlank() || text.length() > 256) return;
+        send(ChatProtocol.encode("chat",text.strip()));
+    }
+
     private void handleIncoming(String message) {
+        if (message.startsWith("{\"type\":\"chatMessage\"")) {
+            try { chatListener.accept(ChatProtocol.decode(message,"chatMessage",4096)); }
+            catch (IllegalArgumentException ignored) { }
+            return;
+        }
         if (message.contains("\"type\":\"bulletSpawn\"")) {
             handleBulletSpawn(message);
             return;
@@ -592,6 +626,10 @@ public final class Session implements shared.IObserver {
         }
         if (message.contains("\"type\":\"died\"")) {
             handleDied(message);
+            return;
+        }
+        if (message.startsWith("{\"type\":\"rewind\"")) {
+            handleRewind(message);
             return;
         }
         if (message.contains("\"type\":\"respawn\"")) {
@@ -814,7 +852,35 @@ public final class Session implements shared.IObserver {
         updateListener.run();
     }
 
-    private void handleRespawn(String message) {
+    private synchronized void handleRewind(String message) {
+        String target = find(TARGET_PATTERN, message);
+        String x = find(PX_PATTERN, message), y = find(PY_PATTERN, message);
+        String hp = find(HP_PATTERN, message), max = find(MAX_PATTERN, message);
+        String hull = find(HULL_PATTERN, message), turret = find(TURRET_PATTERN, message);
+        String epoch = find(EPOCH_PATTERN, message);
+        if (target == null || x == null || y == null || hp == null || max == null
+                || hull == null || turret == null || epoch == null) return;
+        int px = (int) Double.parseDouble(x), py = (int) Double.parseDouble(y);
+        double h = Double.parseDouble(hull), t = Double.parseDouble(turret);
+        health.put(target, new HealthState(Integer.parseInt(hp), Integer.parseInt(max)));
+        if (target.equals(playerId)) {
+            long nextEpoch = Long.parseLong(epoch);
+            if (nextEpoch <= rewindEpoch) return;
+            myX = px; myY = py;
+            hullAngle = h; turretAngle = t;
+            rewindEpoch = nextEpoch;
+            applyGroundEffects();
+            sendPosition();
+            log("You rewound time!");
+        } else {
+            PlayerState previous = otherPlayers.get(target);
+            if (previous != null) otherPlayers.put(target, new PlayerState(px, py, previous.team(),
+                    previous.tankType(), previous.engineType(), previous.ready(), h, t));
+        }
+        updateListener.run();
+    }
+
+    private synchronized void handleRespawn(String message) {
         String target = find(TARGET_PATTERN, message);
         String x = find(PX_PATTERN, message), y = find(PY_PATTERN, message);
         String hp = find(HP_PATTERN, message), max = find(MAX_PATTERN, message);
@@ -874,6 +940,8 @@ public final class Session implements shared.IObserver {
         String target = find(TARGET_PATTERN, message), count = find(MEDKITS_PATTERN, message);
         if (playerId != null && playerId.equals(target) && count != null) {
             medkits = Integer.parseInt(count);
+            String rewinds = find(REWINDS_PATTERN, message);
+            if (rewinds != null) rewindCharges = Integer.parseInt(rewinds);
             updateListener.run();
         }
     }

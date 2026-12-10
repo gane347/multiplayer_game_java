@@ -7,7 +7,7 @@ public final class TankSkinFactory {
     private final Map<String, TankSkin> skins = new HashMap<>();
 
     public synchronized TankSprite getSkin(String team) {
-        String key = "blue".equals(team) ? "blue" : "red";
+        String key = "neutral".equals(team) ? "neutral" : "blue".equals(team) ? "blue" : "red";
         TankSkin skin = skins.get(key);
         if (skin == null) {
             skin = new TankSkin(key);
@@ -16,7 +16,7 @@ public final class TankSkinFactory {
         return skin;
     }
 
-    /** How many skins are in the pool (at most 2: red and blue). */
+    /** How many skins are in the pool (at most 3: red, blue and neutral). */
     public synchronized int getSkinCount() {
         return skins.size();
     }

@@ -18,6 +18,9 @@ public final class MapFacade {
         this.map = map;
     }
 
+    public int getWidth() { return map.getWidth(); }
+    public int getHeight() { return map.getHeight(); }
+
     public List<MapObject> getObjects() {
         return map.getObjects();
     }

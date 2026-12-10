@@ -8,6 +8,8 @@ public interface TankActions {
 
     void addMedkit();
 
+    void addRewindCharge();
+
     boolean takeMedkit();
 
     boolean hasBaseToRespawnAt();

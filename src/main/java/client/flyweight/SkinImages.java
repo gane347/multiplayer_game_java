@@ -26,7 +26,27 @@ final class SkinImages {
 
     static SkinImages load(String team) {
         String colour = "blue".equals(team) ? "blue" : "red";
-        return new SkinImages(read("/tanks/" + colour + "_hull.png"), read("/tanks/" + colour + "_cannon.png"));
+        BufferedImage hull=read("/tanks/" + colour + "_hull.png");
+        BufferedImage cannon=read("/tanks/" + colour + "_cannon.png");
+        if ("neutral".equals(team)) {
+            hull=neutralTint(hull); cannon=neutralTint(cannon);
+        }
+        return new SkinImages(hull,cannon);
+    }
+
+    /** Preserve original art and alpha, replacing red highlights with olive-gray. */
+    private static BufferedImage neutralTint(BufferedImage source) {
+        BufferedImage out=new BufferedImage(source.getWidth(),source.getHeight(),BufferedImage.TYPE_INT_ARGB);
+        for(int y=0;y<source.getHeight();y++)for(int x=0;x<source.getWidth();x++){
+            int pixel=source.getRGB(x,y), r=(pixel>>16)&255,g=(pixel>>8)&255,b=pixel&255;
+            if(r>g+12 && r>b+12){
+                int v=(r*3+g*5+b*2)/10;
+                r=Math.min(255,v+15);g=Math.min(255,v+24);b=Math.max(0,v-8);
+                pixel=(pixel&0xff000000)|(r<<16)|(g<<8)|b;
+            }
+            out.setRGB(x,y,pixel);
+        }
+        return out;
     }
 
     private static BufferedImage read(String path) {

@@ -4,6 +4,7 @@ import java.awt.Color;
 
 public final class Base extends MapObject {
     private volatile String team;
+    private volatile long ownershipRevision;
 
     public Base(int x, int y, int size, String team) {
         this(x, y, size, size, team);
@@ -18,7 +19,10 @@ public final class Base extends MapObject {
         return team;
     }
 
-    public void setTeam(String team) {
+    public long getOwnershipRevision() { return ownershipRevision; }
+
+    public synchronized void setTeam(String team) {
+        if (!java.util.Objects.equals(this.team, team)) ownershipRevision++;
         this.team = team;
     }
 

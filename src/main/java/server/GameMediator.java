@@ -35,7 +35,6 @@ public final class GameMediator {
     private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
     private final AbstractMap gameMap;
     private final Map<String, Integer> teamScores = new ConcurrentHashMap<>();
-    private final Map<String, String> playerPositions = new ConcurrentHashMap<>();
     private final Map<String, CaptureProgress> captureProgress = new ConcurrentHashMap<>();
     private final Combat combat;
     private final Random random = new Random();
@@ -58,13 +57,17 @@ public final class GameMediator {
         this.broadcast = Objects.requireNonNull(broadcast, "broadcast");
         this.gameMap = Objects.requireNonNull(gameMap, "gameMap");
         this.artifactFactory = new DefaultArtifactFactory(gameMap);
-        this.combat = new Combat(gameMap, this.broadcast);
+        this.combat = new Combat(gameMap, this.broadcast, artifacts);
         teamScores.put("red", 0);
         teamScores.put("blue", 0);
     }
 
     public void start() {
         combat.start();
+    }
+
+    public String onNpcCommand(String playerId, String text) {
+        return combat.interpretNpcCommand(playerId,text);
     }
 
     public void onFire(String message) {
@@ -75,18 +78,25 @@ public final class GameMediator {
         combat.onUseMedkit(message);
     }
 
+    public boolean isTeamAllowed(String id,String message) {
+        Matcher matcher=TEAM_PATTERN.matcher(message);
+        return combat.isTeamAllowed(id,matcher.find()?matcher.group(1):null);
+    }
+
     public void onPosition(String message) {
-        String playerId = extractId(message);
-        if (playerId != null) {
-            playerPositions.put(playerId, message);
-        }
         combat.onPosition(message);
-        handleBaseCapture(message);
+    }
+
+    public boolean onPosition(String message, Runnable accepted) {
+        return combat.onPosition(message, accepted);
+    }
+
+    public boolean onUseRewind(String message) {
+        return combat.onUseRewind(message);
     }
 
     public void onPlayerDisconnected(String playerId) {
         if (playerId != null) {
-            playerPositions.remove(playerId);
         }
         combat.removePlayer(playerId);
     }
@@ -137,62 +147,49 @@ public final class GameMediator {
         }
         String artifactId = matcher.group(1);
         String playerId = extractId(message);
-        if (!combat.canPickUp(playerId)) {
-            return;
-        }
-        Artifact artifact = artifacts.remove(artifactId);
-        if (artifact != null) {
-            broadcast.accept(String.format("{\"type\":\"artifactRemove\",\"artifactId\":\"%s\",\"by\":\"%s\"}",
-                    artifactId, playerId));
-            System.out.println("[server] " + playerId + " picked up " + artifact.getType() + " " + artifactId);
-            combat.onArtifactPicked(playerId, artifact);
-        }
+        combat.pickUpArtifact(playerId, artifactId);
     }
 
-    public void updateBaseCapture() {
-        String currentPosition = playerPositions.values().stream().findFirst().orElse(null);
-        if (currentPosition != null) {
-            handleBaseCapture(currentPosition);
-        }
+    public synchronized void updateBaseCapture() {
+        updateBaseCaptureAt(System.nanoTime());
     }
 
-    private synchronized void handleBaseCapture(String message) {
-        Matcher idMatcher = ID_PATTERN.matcher(message);
-        if (!idMatcher.find()) return;
-        String playerId = idMatcher.group(1);
-        long now = System.nanoTime();
+    synchronized void updateBaseCaptureAt(long now) {
+        synchronized (combat) {
+            for (MapObject object : gameMap.getObjects()) {
+                if (!(object instanceof Base base)) continue;
+                Rectangle baseBounds = new Rectangle(base.getX(), base.getY(), base.getWidth(), base.getHeight());
+                String key = baseKey(base);
+                String occupyingTeam = getSingleOccupyingTeam(baseBounds);
 
-        for (MapObject object : gameMap.getObjects()) {
-            if (!(object instanceof Base base)) continue;
-            Rectangle baseBounds = new Rectangle(base.getX(), base.getY(), base.getWidth(), base.getHeight());
-            String key = baseKey(base);
-            String occupyingTeam = getSingleOccupyingTeam(baseBounds);
-
-            if (occupyingTeam == null || occupyingTeam.equals(base.getTeam())) {
-                if (captureProgress.remove(key) != null) {
-                    broadcastCaptureProgress(base, null, 0.0);
+                if (occupyingTeam == null || occupyingTeam.equals(base.getTeam())) {
+                    if (captureProgress.remove(key) != null) {
+                        broadcastCaptureProgress(base, null, 0.0);
+                    }
+                    continue;
                 }
-                continue;
-            }
 
-            CaptureProgress progress = captureProgress.get(key);
-            if (progress == null || !progress.team.equals(occupyingTeam)) {
-                progress = new CaptureProgress(occupyingTeam, now);
-                captureProgress.put(key, progress);
-            }
+                CaptureProgress progress = captureProgress.get(key);
+                if (progress == null || !progress.team.equals(occupyingTeam)) {
+                    progress = new CaptureProgress(occupyingTeam, now);
+                    captureProgress.put(key, progress);
+                }
 
-            double fraction = Math.min(1.0, (double) (now - progress.startedAtNanos) / CAPTURE_DURATION_NANOS);
-            broadcastCaptureProgress(base, progress.team, fraction);
+                double fraction = Math.min(1.0, (double) (now - progress.startedAtNanos) / CAPTURE_DURATION_NANOS);
+                broadcastCaptureProgress(base, progress.team, fraction);
 
-            if (fraction >= 1.0) {
-                base.setTeam(progress.team);
-                teamScores.merge(progress.team, 1, Integer::sum);
-                captureProgress.remove(key);
-                broadcastCaptureProgress(base, null, 0.0);
-                String event = String.format("{\"type\":\"baseState\",\"baseX\":%d,\"baseY\":%d,\"owner\":\"%s\",\"redScore\":%d,\"blueScore\":%d,\"by\":\"%s\"}",
-                        base.getX(), base.getY(), progress.team, teamScores.get("red"), teamScores.get("blue"), playerId);
-                broadcast.accept(event);
-                System.out.println("[server] " + playerId + " captured base at " + base.getX() + "," + base.getY() + " for " + progress.team);
+                if (fraction >= 1.0) {
+                    String playerId = combat.capturingActor(baseBounds, progress.team);
+                    if (playerId == null) continue;
+                    base.setTeam(progress.team);
+                    teamScores.merge(progress.team, 1, Integer::sum);
+                    captureProgress.remove(key);
+                    broadcastCaptureProgress(base, null, 0.0);
+                    String event = String.format("{\"type\":\"baseState\",\"baseX\":%d,\"baseY\":%d,\"owner\":\"%s\",\"redScore\":%d,\"blueScore\":%d,\"by\":\"%s\"}",
+                            base.getX(), base.getY(), progress.team, teamScores.get("red"), teamScores.get("blue"), playerId);
+                    broadcast.accept(event);
+                    System.out.println("[server] " + playerId + " captured base at " + base.getX() + "," + base.getY() + " for " + progress.team);
+                }
             }
         }
     }
@@ -209,32 +206,7 @@ public final class GameMediator {
     }
 
     private String getSingleOccupyingTeam(Rectangle baseBounds) {
-        String occupyingTeam = null;
-        boolean foundTank = false;
-
-        for (String playerMessage : playerPositions.values()) {
-            if (playerMessage == null || !playerMessage.contains("\"type\":\"position\"")) continue;
-            if (!combat.canCapture(extractId(playerMessage))) continue;
-
-            Matcher xMatcher = X_PATTERN.matcher(playerMessage);
-            Matcher yMatcher = Y_PATTERN.matcher(playerMessage);
-            Matcher teamMatcher = TEAM_PATTERN.matcher(playerMessage);
-            if (!xMatcher.find() || !yMatcher.find() || !teamMatcher.find()) continue;
-
-            int x = Integer.parseInt(xMatcher.group(1));
-            int y = Integer.parseInt(yMatcher.group(1));
-            String team = teamMatcher.group(1);
-            Rectangle tankBounds = new Rectangle(x, y, 30, 30);
-            if (!tankBounds.intersects(baseBounds)) continue;
-
-            foundTank = true;
-            if (occupyingTeam == null) {
-                occupyingTeam = team;
-            } else if (!occupyingTeam.equals(team)) {
-                return null;
-            }
-        }
-        return foundTank ? occupyingTeam : null;
+        return combat.singleOccupyingTeam(baseBounds);
     }
 
     private boolean overlapsAnotherArtifact(Artifact candidate) {

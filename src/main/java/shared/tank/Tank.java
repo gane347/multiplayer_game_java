@@ -82,6 +82,7 @@ public abstract class Tank implements Cloneable {
     }
 
     public Color getColor(String team) {
+        if ("neutral".equals(team)) return new Color(120, 132, 103);
         boolean blue = "blue".equals(team);
         return switch (getType()) {
             case "light" -> blue ? new Color(130, 180, 255) : new Color(255, 130, 130);

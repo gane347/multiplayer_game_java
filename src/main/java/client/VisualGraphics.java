@@ -33,6 +33,10 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JDialog;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.JPanel;
 import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
@@ -42,6 +46,8 @@ import javax.swing.Timer;
 
 import shared.artifact.Artifact;
 import shared.map.Base;
+import shared.map.GameMapFactory;
+import client.terrain.GroundTexture;
 import shared.map.GroundObject;
 import shared.map.MapObject;
 import shared.map.RespawnBeacon;
@@ -94,8 +100,16 @@ public final class VisualGraphics extends JFrame {
     private final JToggleButton readyButton = new JToggleButton("Ready");
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
     private boolean gameStarted;
+    private JDialog chatDialog;
+    private final JTextArea chatHistory = new JTextArea(15, 54);
+    private final JTextField chatInput = new JTextField();
+    private final JLabel chatNotice = new JLabel("T: open chat / NPC commands", SwingConstants.CENTER);
+    private long lastMovementNanos = System.nanoTime();
+    private long movementAccumulator;
+    private static final long MOVEMENT_TICK_NANOS = 16_000_000L;
     private volatile Point aimPoint;          // mouse position on the battlefield
     private volatile boolean triggerHeld;     // left mouse button is down
+    private final GroundTexture groundTexture = new GroundTexture(GameMapFactory.getMapName());
     private final TankSkinFactory tankSkins = new TankSkinFactory();
     private final TankDisplayComponent tankDisplay = new SelectedTankDecorator(
             new PlayerNameDecorator(new BasicTankDisplay()));
@@ -111,7 +125,20 @@ public final class VisualGraphics extends JFrame {
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
         setLayout(new BorderLayout());
-        add(eventLabel, BorderLayout.SOUTH);
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.add(eventLabel, BorderLayout.CENTER);
+        JButton chatButton = new JButton("Chat (T)");
+        chatButton.addActionListener(event -> openChat());
+        footer.add(chatButton, BorderLayout.EAST);
+        footer.add(chatNotice, BorderLayout.WEST);
+        add(footer, BorderLayout.SOUTH);
+        chatHistory.setEditable(false);
+        chatHistory.setLineWrap(true);
+        chatHistory.setWrapStyleWord(true);
+        session.setChatListener(text -> SwingUtilities.invokeLater(() -> {
+            appendChat(text);
+            if (chatDialog == null || !chatDialog.isVisible()) chatNotice.setText("New chat — press T");
+        }));
 
         createWaitingPanel();
         waitingPanel.setPreferredSize(new Dimension(Session.PANEL_W, Session.PANEL_H));
@@ -129,13 +156,20 @@ public final class VisualGraphics extends JFrame {
                 pressedKeys.remove(event.getKeyCode());
             }
         });
+        panel.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override public void focusLost(java.awt.event.FocusEvent event) {
+                pressedKeys.clear();
+                triggerHeld = false;
+            }
+        });
+        bindGameKey("open-chat", KeyEvent.VK_T, this::openChat);
         tankSkins.getSkin("red");
         tankSkins.getSkin("blue");
 
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent event) {
-                if (SwingUtilities.isLeftMouseButton(event)) {
+                if (!chatOpen() && SwingUtilities.isLeftMouseButton(event)) {
                     aimPoint = event.getPoint();
                     triggerHeld = true;
                     panel.requestFocusInWindow();
@@ -167,6 +201,7 @@ public final class VisualGraphics extends JFrame {
         bindGameKey("select-medium-tank", KeyEvent.VK_2, () -> executeTankChange("medium"));
         bindGameKey("select-heavy-tank", KeyEvent.VK_3, () -> executeTankChange("heavy"));
         bindGameKey("undo-tank-change", KeyEvent.VK_Z, this::undoLastTankChange);
+        bindGameKey("use-rewind", KeyEvent.VK_R, () -> { if (gameStarted) session.useRewind(); });
         bindGameKey("use-medkit", KeyEvent.VK_E, () -> {
             if (gameStarted) {
                 session.useMedkit();
@@ -211,16 +246,22 @@ public final class VisualGraphics extends JFrame {
         });
 
         Timer movementTimer = new Timer(16, event -> {
-            if (gameStarted) {
-                // Input handling creates a command; the command delegates the
-                // movement action to the session.
-                new MoveTankCommand(
-                        session,
-                        pressedKeys.contains(KeyEvent.VK_UP) || pressedKeys.contains(KeyEvent.VK_W),
-                        pressedKeys.contains(KeyEvent.VK_DOWN) || pressedKeys.contains(KeyEvent.VK_S),
-                        pressedKeys.contains(KeyEvent.VK_LEFT) || pressedKeys.contains(KeyEvent.VK_A),
-                        pressedKeys.contains(KeyEvent.VK_RIGHT) || pressedKeys.contains(KeyEvent.VK_D)
-                ).execute();
+            long now = System.nanoTime();
+            long elapsed = now - lastMovementNanos;
+            lastMovementNanos = now;
+            if (gameStarted && !chatOpen()) {
+                movementAccumulator = Math.min(5 * MOVEMENT_TICK_NANOS,
+                        movementAccumulator + Math.max(0, elapsed));
+                while (movementAccumulator >= MOVEMENT_TICK_NANOS) {
+                    movementAccumulator -= MOVEMENT_TICK_NANOS;
+                    new MoveTankCommand(
+                            session,
+                            pressedKeys.contains(KeyEvent.VK_UP) || pressedKeys.contains(KeyEvent.VK_W),
+                            pressedKeys.contains(KeyEvent.VK_DOWN) || pressedKeys.contains(KeyEvent.VK_S),
+                            pressedKeys.contains(KeyEvent.VK_LEFT) || pressedKeys.contains(KeyEvent.VK_A),
+                            pressedKeys.contains(KeyEvent.VK_RIGHT) || pressedKeys.contains(KeyEvent.VK_D)
+                    ).execute();
+                }
                 // Holding the left mouse button keeps firing; the reload time limits the rate.
                 Point aim = aimPoint;
                 if (aim != null) {
@@ -230,6 +271,9 @@ public final class VisualGraphics extends JFrame {
                     new FireCommand(session, aimAngle(aim)).execute();
                 }
                 panel.repaint();   // pellets and explosions move every frame
+            } else {
+                movementAccumulator = 0;
+                if (gameStarted) panel.repaint(); // multiplayer continues while typing
             }
         });
         movementTimer.start();
@@ -237,6 +281,66 @@ public final class VisualGraphics extends JFrame {
         pack();
         setVisible(true);
         refreshView();
+    }
+
+    private boolean chatOpen() { return chatDialog != null && chatDialog.isVisible(); }
+
+    private void openChat() {
+        pressedKeys.clear();
+        triggerHeld = false;
+        if (chatDialog == null) {
+            chatDialog = new JDialog(this, "Chat and NPC orders", false);
+            chatDialog.setDefaultCloseOperation(JDialog.HIDE_ON_CLOSE);
+            JPanel content = new JPanel(new BorderLayout(8,8));
+            content.setBorder(BorderFactory.createEmptyBorder(10,10,10,10));
+            content.add(new JLabel("Chat with players, or type /npc help or /npc list"),BorderLayout.NORTH);
+            content.add(new JScrollPane(chatHistory),BorderLayout.CENTER);
+            JPanel compose = new JPanel(new BorderLayout(6,0));
+            JButton sendButton = new JButton("Send");
+            compose.add(chatInput,BorderLayout.CENTER);
+            compose.add(sendButton,BorderLayout.EAST);
+            content.add(compose,BorderLayout.SOUTH);
+            sendButton.addActionListener(e -> submitChat());
+            chatInput.addActionListener(e -> submitChat());
+            chatDialog.setContentPane(content);
+            chatDialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE,0),"close-chat");
+            chatDialog.getRootPane().getActionMap().put("close-chat",new AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) { chatDialog.setVisible(false); panel.requestFocusInWindow(); }
+            });
+            chatDialog.addComponentListener(new java.awt.event.ComponentAdapter() {
+                @Override public void componentHidden(java.awt.event.ComponentEvent e) {
+                    SwingUtilities.invokeLater(panel::requestFocusInWindow);
+                }
+            });
+            appendChat("System: use /npc help for commands. Commands and their responses are private.");
+            chatDialog.pack();
+            chatDialog.setLocationRelativeTo(this);
+        }
+        chatDialog.setVisible(true);
+        chatDialog.toFront();
+        chatInput.requestFocusInWindow();
+        chatNotice.setText("T: open chat / NPC commands");
+    }
+
+    private void appendChat(String text) {
+        chatHistory.append(text + "\n");
+        int overflow = chatHistory.getDocument().getLength() - 16000;
+        if (overflow > 0) {
+            try { chatHistory.getDocument().remove(0,overflow); }
+            catch (javax.swing.text.BadLocationException ignored) {}
+        }
+        chatHistory.setCaretPosition(chatHistory.getDocument().getLength());
+    }
+
+    private void submitChat() {
+        String text = chatInput.getText().strip();
+        if (text.isEmpty()) return;
+        if (text.length() > 256) { appendChat("System: maximum 256 characters."); return; }
+        if (text.startsWith("/")) appendChat("> " + text);
+        session.sendChat(text);
+        chatInput.setText("");
+        chatInput.requestFocusInWindow();
     }
 
     private void executeTankChange(String tankType) {
@@ -251,16 +355,27 @@ public final class VisualGraphics extends JFrame {
         }
     }
 
-    /* The command exposes undo state only through its behavior; compare against
-       the selected type before executing by keeping the old value here. */
     private String commandPreviousType(ChangeTankCommand command) {
         return command.getPreviousTankType();
     }
 
-    /** Angle from the centre of your tank to the mouse, in radians. */
+   
     private double aimAngle(Point aim) {
         double half = session.getCurrentTank().getSize() / 2.0;
-        return Math.atan2(aim.y - (session.getMyY() + half), aim.x - (session.getMyX() + half));
+        return Math.atan2(aim.y + cameraY() - (session.getMyY() + half),
+                aim.x + cameraX() - (session.getMyX() + half));
+    }
+
+    private int cameraX() {
+        return cameraOffset(session.getMyX(), session.getCurrentTank().getSize(), panel.getWidth(), session.getMapWidth());
+    }
+
+    private int cameraY() {
+        return cameraOffset(session.getMyY(), session.getCurrentTank().getSize(), panel.getHeight(), session.getMapHeight());
+    }
+
+    static int cameraOffset(int position, int tankSize, int viewport, int world) {
+        return Math.max(0, Math.min(Math.max(0, world - viewport), position + tankSize / 2 - viewport / 2));
     }
 
     private void undoLastTankChange() {
@@ -276,7 +391,7 @@ public final class VisualGraphics extends JFrame {
         panel.getActionMap().put(actionName, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                action.run();
+                if (!chatOpen() || actionName.equals("open-chat")) action.run();
             }
         });
     }
@@ -432,6 +547,7 @@ public final class VisualGraphics extends JFrame {
     }
 
     private void refreshView() {
+        if (gameStarted) return;
         if (session.isUsernameTaken()) {
             statusLabel.setText("Username taken. Restart with a different username.");
             setLobbyButtonsEnabled(false);
@@ -462,12 +578,14 @@ public final class VisualGraphics extends JFrame {
         protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
             Graphics2D graphics2D = (Graphics2D) graphics;
+
+            java.awt.geom.AffineTransform screenTransform = graphics2D.getTransform();
+            graphics2D.translate(-cameraX(), -cameraY());
+            groundTexture.draw(graphics2D, session.getMapWidth(), session.getMapHeight());
             graphics2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             graphics2D.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-
             drawMap(graphics2D);
             drawArtifacts(graphics2D);
-            scoreboard.draw(graphics2D, session.getRedScore(), session.getBlueScore());
 
             Tank myTank = session.getCurrentTank();
             Composite oldComposite = graphics2D.getComposite();
@@ -483,7 +601,7 @@ public final class VisualGraphics extends JFrame {
                 drawHealthBar(graphics2D, session.getMyX(), session.getMyY(), myTank.getSize(), mine.hp(), mine.max());
             }
 
-            for (Map.Entry<String, Session.PlayerState> entry : session.getOtherPlayers().entrySet()) {
+            for (Map.Entry<String, Session.PlayerState> entry : session.getRemoteTanks().entrySet()) {
                 Session.PlayerState player = entry.getValue();
                 if (!player.ready() || session.isDestroyed(entry.getKey())) {
                     continue;
@@ -505,8 +623,12 @@ public final class VisualGraphics extends JFrame {
 
             drawBullets(graphics2D);
             drawExplosions(graphics2D);
+            graphics2D.setTransform(screenTransform);
+            scoreboard.draw(graphics2D, session.getRedScore(), session.getBlueScore());
             drawCombatLog(graphics2D);
 
+            graphics2D.setColor(new Color(255, 255, 255, 200));
+            graphics2D.fillRoundRect(7, 5, 328, 206, 12, 12);
             graphics2D.setColor(Color.BLACK);
             graphics2D.drawString("Tank: " + myTank.getType().toUpperCase(), 15, 20);
             Session.HealthState myHealth = session.getMyHealth();
@@ -521,7 +643,8 @@ public final class VisualGraphics extends JFrame {
             String fireRate = session.getWeaponState() instanceof RapidFireState
                     ? "RAPID FIRE " + session.getWeaponSecondsLeft() + " s" : "normal";
             graphics2D.drawString("Medkits: " + session.getMedkits() + "   Fire rate: " + fireRate, 15, 160);
-            graphics2D.drawString("1/2/3: tank   E: use medkit   Left mouse: fire", 15, 182);
+            graphics2D.drawString("Rewind charges: " + session.getRewindCharges() + "   R: rewind 5 s", 15, 182);
+            graphics2D.drawString("1/2/3: tank   E: medkit   Left mouse: fire", 15, 204);
 
             if (session.isEliminated()) {
                 drawOverlay(graphics2D, "GAME OVER", "Your team has no bases left. You lose.");
@@ -574,7 +697,7 @@ public final class VisualGraphics extends JFrame {
                 int r = bullet.radius();
                 int bx = (int) Math.round(bullet.x()) - r;
                 int by = (int) Math.round(bullet.y()) - r;
-                g.setColor("blue".equals(bullet.team()) ? DARK_BLUE : DARK_RED);
+                g.setColor("neutral".equals(bullet.team()) ? new Color(105, 118, 86) : "blue".equals(bullet.team()) ? DARK_BLUE : DARK_RED);
                 g.fillOval(bx, by, r * 2, r * 2);
                 g.setColor(Color.BLACK);
                 g.drawOval(bx, by, r * 2, r * 2);
@@ -645,6 +768,7 @@ public final class VisualGraphics extends JFrame {
         }
 
         private void drawMap(Graphics2D graphics2D) {
+            int baseNumber = 0;
             for (MapObject object : session.getMapObjects()) {
                 graphics2D.setColor(object.getColor());
                 if (object instanceof GroundObject) {
@@ -661,6 +785,11 @@ public final class VisualGraphics extends JFrame {
                     Session.BaseCaptureState state = session.getBaseCaptureState(base.getX(), base.getY());
                     baseDisplay.draw(graphics2D, base, state == null ? null : state.team(),
                             state == null ? 0.0 : state.progress());
+                    String label = "B" + (++baseNumber);
+                    graphics2D.setColor(Color.BLACK);
+                    graphics2D.fillRoundRect(base.getX()+base.getWidth()/2-14,base.getY()-19,28,17,5,5);
+                    graphics2D.setColor(Color.WHITE);
+                    graphics2D.drawString(label,base.getX()+base.getWidth()/2-8,base.getY()-6);
                 }
             }
         }

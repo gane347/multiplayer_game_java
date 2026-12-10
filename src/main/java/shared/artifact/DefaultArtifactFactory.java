@@ -10,9 +10,7 @@ import shared.map.GameMapFactory;
 import shared.map.MapObject;
 
 public final class DefaultArtifactFactory implements ArtifactFactory {
-    private static final List<String> TYPES = List.of("camouflage", "medicbag", "ammobox");
-    private static final int MAP_WIDTH = 800;
-    private static final int MAP_HEIGHT = 600;
+    private static final List<String> TYPES = List.of("camouflage", "medicbag", "ammobox", "rewind");
     private static final int SPAWN_ATTEMPTS = 100;
 
     private final AbstractMap map;
@@ -39,6 +37,7 @@ public final class DefaultArtifactFactory implements ArtifactFactory {
             case "camouflage" -> new Camouflage(id, x, y);
             case "medicbag" -> new MedicBag(id, x, y);
             case "ammobox" -> new AmmoBox(id, x, y);
+            case "rewind" -> new Rewind(id, x, y);
             default -> throw new IllegalArgumentException("Unknown artifact type: " + type);
         };
     }
@@ -51,8 +50,8 @@ public final class DefaultArtifactFactory implements ArtifactFactory {
     private Rectangle findFreeSpot() {
         for (int attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
             Rectangle candidate = new Rectangle(
-                    random.nextInt(MAP_WIDTH - Artifact.SIZE),
-                    random.nextInt(MAP_HEIGHT - Artifact.SIZE),
+                    random.nextInt(map.getWidth() - Artifact.SIZE),
+                    random.nextInt(map.getHeight() - Artifact.SIZE),
                     Artifact.SIZE,
                     Artifact.SIZE);
             if (isFree(candidate)) {

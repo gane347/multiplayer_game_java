@@ -4,6 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public abstract class AbstractMap {
+    public static final int WIDTH = 2400;
+    public static final int HEIGHT = 1800;
+
+    public final int getWidth() { return WIDTH; }
+    public final int getHeight() { return HEIGHT; }
     private final ObjectFactory factory = new DefaultObjectFactory();
     private final List<MapObject> objects = new ArrayList<>();
     private List<MapObject> builtObjects;
