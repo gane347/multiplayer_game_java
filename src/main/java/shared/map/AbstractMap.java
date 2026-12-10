@@ -4,20 +4,22 @@ import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
-import shared.map.iterator.AreaIterator;
 import shared.map.iterator.MapObjectCollection;
 import shared.map.iterator.MapObjectIterator;
+import shared.map.iterator.SpatialGrid;
 import shared.map.iterator.TypeFilterIterator;
 
 public abstract class AbstractMap implements MapObjectCollection {
     public static final int WIDTH = 2400;
     public static final int HEIGHT = 1800;
+    private static final int GRID_CELL_SIZE = 200;
 
     public final int getWidth() { return WIDTH; }
     public final int getHeight() { return HEIGHT; }
     private final ObjectFactory factory = new DefaultObjectFactory();
     private final List<MapObject> objects = new ArrayList<>();
     private List<MapObject> builtObjects;
+    private SpatialGrid grid;
 
     protected final void buildMap() {
         if (builtObjects != null) {
@@ -28,6 +30,7 @@ public abstract class AbstractMap implements MapObjectCollection {
         addBases();
         addRespawnBeacons();
         builtObjects = List.copyOf(objects);
+        grid = new SpatialGrid(builtObjects, WIDTH, HEIGHT, GRID_CELL_SIZE);
     }
 
     protected abstract void addTerrain();
@@ -53,13 +56,17 @@ public abstract class AbstractMap implements MapObjectCollection {
     }
 
     @Override
+    public final MapObjectIterator createIterator() {
+        return createTypeIterator(MapObject.class);
+    }
+
     public final MapObjectIterator createTypeIterator(Class<? extends MapObject> type) {
         return new TypeFilterIterator(getObjects(), type);
     }
 
-    @Override
     public final MapObjectIterator createAreaIterator(Rectangle area) {
-        return new AreaIterator(getObjects(), area);
+        getObjects();
+        return grid.createAreaIterator(area);
     }
 
     public final RespawnBeacon getRespawnBeacon(String team) {

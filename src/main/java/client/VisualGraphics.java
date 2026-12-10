@@ -44,7 +44,6 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-import shared.artifact.Artifact;
 import shared.map.GameMapFactory;
 import client.terrain.GroundTexture;
 import shared.map.MapObject;
@@ -70,6 +69,7 @@ import client.decorators.BasicScoreboardDisplay;
 import client.commands.FireCommand;
 import client.flyweight.TankSkinFactory;
 import client.render.MapRenderVisitor;
+import shared.map.iterator.ArtifactIterator;
 import client.commands.MoveTankCommand;
 import client.commands.ChangeTankCommand;
 import client.commands.UndoableCommand;
@@ -755,8 +755,9 @@ public final class VisualGraphics extends JFrame {
 
         private void drawArtifacts(Graphics2D graphics2D) {
             MapRenderVisitor renderer = new MapRenderVisitor(graphics2D, session, baseDisplay);
-            for (Artifact artifact : session.getArtifacts()) {
-                artifact.accept(renderer);
+            ArtifactIterator artifacts = session.createArtifactIterator();
+            while (artifacts.hasNext()) {
+                artifacts.next().accept(renderer);
             }
         }
         private void drawMap(Graphics2D graphics2D) {

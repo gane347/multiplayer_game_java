@@ -6,7 +6,7 @@ import java.util.List;
 
 import shared.map.iterator.MapObjectIterator;
 import shared.map.visitor.CollisionVisitor;
-import shared.tank.DefaultTerrainStrategy;
+import shared.map.visitor.TerrainVisitor;
 import shared.tank.TerrainStrategy;
 
 public final class MapFacade {
@@ -59,16 +59,12 @@ public final class MapFacade {
     }
 
     public TerrainStrategy getTerrainAt(MapObject mover) {
-        int centerX = mover.getX() + mover.getWidth() / 2;
-        int centerY = mover.getY() + mover.getHeight() / 2;
-        MapObjectIterator grounds = map.createTypeIterator(GroundObject.class);
-        while (grounds.hasNext()) {
-            GroundObject ground = (GroundObject) grounds.next();
-            if (bounds(ground).contains(centerX, centerY)) {
-                return ground.getTerrain();
-            }
+        TerrainVisitor terrain = new TerrainVisitor(mover);
+        MapObjectIterator objects = map.createIterator();
+        while (objects.hasNext()) {
+            objects.next().accept(terrain);
         }
-        return new DefaultTerrainStrategy();
+        return terrain.getTerrain();
     }
 
     private Rectangle bounds(MapObject object) {

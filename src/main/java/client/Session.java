@@ -21,6 +21,8 @@ import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 
 import shared.artifact.Artifact;
+import shared.artifact.ArtifactCollection;
+import shared.map.iterator.ArtifactIterator;
 import shared.artifact.ArtifactFactory;
 import shared.map.DefaultMapObjectAbstractFactory;
 import shared.map.MapFacade;
@@ -86,7 +88,7 @@ public final class Session implements shared.IObserver {
     private volatile String selectedEngineType = "diesel";
     private volatile Tank currentTank = redTankFactory.createTank("medium");
     private volatile boolean ready;
-    private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
+    private final ArtifactCollection artifacts = new ArtifactCollection();
     private final Set<String> requestedPickups = ConcurrentHashMap.newKeySet();
     private final List<ConnectionObserver> connectionObservers = new CopyOnWriteArrayList<>();
     private String playerId;
@@ -269,8 +271,8 @@ public final class Session implements shared.IObserver {
         return new HashMap<>(otherPlayers);
     }
 
-    public List<Artifact> getArtifacts() {
-        return List.copyOf(artifacts.values());
+    public ArtifactIterator createArtifactIterator() {
+        return artifacts.createIterator();
     }
 
     /** Shared client-side map state used by both game logic and rendering. */
@@ -494,7 +496,9 @@ public final class Session implements shared.IObserver {
             return;
         }
         Rectangle playerBounds = new Rectangle(getMyX(), getMyY(), currentTank.getSize(), currentTank.getSize());
-        for (Artifact artifact : artifacts.values()) {
+        ArtifactIterator artifactIterator = artifacts.createIterator();
+        while (artifactIterator.hasNext()) {
+            Artifact artifact = artifactIterator.next();
             Rectangle artifactBounds = new Rectangle(
                     artifact.getX(), artifact.getY(), artifact.getWidth(), artifact.getHeight());
             if (playerBounds.intersects(artifactBounds) && requestedPickups.add(artifact.getId())) {
@@ -777,7 +781,7 @@ public final class Session implements shared.IObserver {
                 idMatcher.group(1),
                 Integer.parseInt(positionMatcher.group(1)),
                 Integer.parseInt(positionMatcher.group(2)));
-        artifacts.put(artifact.getId(), artifact);
+        artifacts.add(artifact);
         checkArtifactPickup();
         updateListener.run();
     }
