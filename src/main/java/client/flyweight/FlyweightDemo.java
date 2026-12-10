@@ -212,7 +212,10 @@ public final class FlyweightDemo extends JFrame {
         Set<TankSprite> skins = Collections.newSetFromMap(new IdentityHashMap<>());
         for (DemoTank tank : tanks) {
             skins.add(tank.sprite);
-            if (tank.sprite instanceof TankSkin shared) {
+            if (tank.sprite instanceof TankSpriteProxy proxy && proxy.getRealSkin() != null) {
+                images.add(proxy.getRealSkin().hullImage());
+                images.add(proxy.getRealSkin().cannonImage());
+            } else if (tank.sprite instanceof TankSkin shared) {
                 images.add(shared.hullImage());
                 images.add(shared.cannonImage());
             } else if (tank.sprite instanceof UnsharedTankSkin own) {

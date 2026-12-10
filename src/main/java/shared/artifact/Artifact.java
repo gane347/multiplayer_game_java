@@ -1,6 +1,7 @@
 package shared.artifact;
 
 import shared.map.MapObject;
+import shared.map.visitor.MapObjectVisitor;
 
 public abstract class Artifact extends MapObject {
     public static final int SIZE = 20;
@@ -17,4 +18,9 @@ public abstract class Artifact extends MapObject {
     }
 
     public abstract String getType();
+
+    @Override
+    public void accept(MapObjectVisitor visitor) {
+        visitor.visitArtifact(this);
+    }
 }

@@ -1,9 +1,15 @@
 package shared.map;
 
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
-public abstract class AbstractMap {
+import shared.map.iterator.AreaIterator;
+import shared.map.iterator.MapObjectCollection;
+import shared.map.iterator.MapObjectIterator;
+import shared.map.iterator.TypeFilterIterator;
+
+public abstract class AbstractMap implements MapObjectCollection {
     public static final int WIDTH = 2400;
     public static final int HEIGHT = 1800;
 
@@ -46,9 +52,21 @@ public abstract class AbstractMap {
         return builtObjects;
     }
 
+    @Override
+    public final MapObjectIterator createTypeIterator(Class<? extends MapObject> type) {
+        return new TypeFilterIterator(getObjects(), type);
+    }
+
+    @Override
+    public final MapObjectIterator createAreaIterator(Rectangle area) {
+        return new AreaIterator(getObjects(), area);
+    }
+
     public final RespawnBeacon getRespawnBeacon(String team) {
-        for (MapObject object : objects) {
-            if (object instanceof RespawnBeacon beacon && team.equals(beacon.getTeam())) {
+        MapObjectIterator beacons = createTypeIterator(RespawnBeacon.class);
+        while (beacons.hasNext()) {
+            RespawnBeacon beacon = (RespawnBeacon) beacons.next();
+            if (team.equals(beacon.getTeam())) {
                 return beacon;
             }
         }

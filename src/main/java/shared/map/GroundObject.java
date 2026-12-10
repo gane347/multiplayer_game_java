@@ -2,6 +2,8 @@ package shared.map;
 
 import java.awt.Color;
 
+import shared.map.visitor.MapObjectVisitor;
+
 import shared.tank.DefaultTerrainStrategy;
 import shared.tank.TerrainStrategy;
 
@@ -25,4 +27,9 @@ public final class GroundObject extends MapObject {
 
     @Override
     public Color getColor() { return color; }
+
+    @Override
+    public void accept(MapObjectVisitor visitor) {
+        visitor.visitGroundObject(this);
+    }
 }

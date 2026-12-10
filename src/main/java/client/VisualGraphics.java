@@ -45,13 +45,9 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import shared.artifact.Artifact;
-import shared.map.Base;
 import shared.map.GameMapFactory;
 import client.terrain.GroundTexture;
-import shared.map.GroundObject;
 import shared.map.MapObject;
-import shared.map.RespawnBeacon;
-import shared.map.Wall;
 import shared.tank.Engine;
 import shared.tank.Tank;
 import shared.tank.state.HealingState;
@@ -73,6 +69,7 @@ import client.decorators.RedScoreDecorator;
 import client.decorators.BasicScoreboardDisplay;
 import client.commands.FireCommand;
 import client.flyweight.TankSkinFactory;
+import client.render.MapRenderVisitor;
 import client.commands.MoveTankCommand;
 import client.commands.ChangeTankCommand;
 import client.commands.UndoableCommand;
@@ -757,40 +754,15 @@ public final class VisualGraphics extends JFrame {
         }
 
         private void drawArtifacts(Graphics2D graphics2D) {
+            MapRenderVisitor renderer = new MapRenderVisitor(graphics2D, session, baseDisplay);
             for (Artifact artifact : session.getArtifacts()) {
-                int x = artifact.getX();
-                int y = artifact.getY();
-                graphics2D.setColor(artifact.getColor());
-                graphics2D.fillRoundRect(x, y, artifact.getWidth(), artifact.getHeight(), 6, 6);
-                graphics2D.setColor(Color.WHITE);
-                graphics2D.drawString(artifact.getType().substring(0, 1).toUpperCase(), x + 6, y + 15);
+                artifact.accept(renderer);
             }
         }
-
         private void drawMap(Graphics2D graphics2D) {
-            int baseNumber = 0;
+            MapRenderVisitor renderer = new MapRenderVisitor(graphics2D, session, baseDisplay);
             for (MapObject object : session.getMapObjects()) {
-                graphics2D.setColor(object.getColor());
-                if (object instanceof GroundObject) {
-                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
-                } else if (object instanceof Wall) {
-                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
-                } else if (object instanceof RespawnBeacon) {
-                    graphics2D.fillRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
-                    graphics2D.setColor(Color.WHITE);
-                    graphics2D.drawRect(object.getX(), object.getY(), object.getWidth(), object.getHeight());
-                    graphics2D.drawString("B", object.getX() + object.getWidth() / 2 - 4,
-                            object.getY() + object.getHeight() / 2 + 5);
-                } else if (object instanceof Base base) {
-                    Session.BaseCaptureState state = session.getBaseCaptureState(base.getX(), base.getY());
-                    baseDisplay.draw(graphics2D, base, state == null ? null : state.team(),
-                            state == null ? 0.0 : state.progress());
-                    String label = "B" + (++baseNumber);
-                    graphics2D.setColor(Color.BLACK);
-                    graphics2D.fillRoundRect(base.getX()+base.getWidth()/2-14,base.getY()-19,28,17,5,5);
-                    graphics2D.setColor(Color.WHITE);
-                    graphics2D.drawString(label,base.getX()+base.getWidth()/2-8,base.getY()-6);
-                }
+                object.accept(renderer);
             }
         }
     }

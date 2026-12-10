@@ -2,6 +2,8 @@ package shared.map;
 
 import java.awt.Color;
 
+import shared.map.visitor.MapObjectVisitor;
+
 public final class RespawnBeacon extends MapObject {
     private final String team;
 
@@ -19,5 +21,10 @@ public final class RespawnBeacon extends MapObject {
     @Override
     public Color getColor() {
         return "blue".equals(team) ? new Color(20, 70, 160) : new Color(160, 25, 25);
+    }
+
+    @Override
+    public void accept(MapObjectVisitor visitor) {
+        visitor.visitRespawnBeacon(this);
     }
 }

@@ -2,6 +2,8 @@ package shared.map;
 
 import java.awt.Color;
 
+import shared.map.visitor.MapObjectVisitor;
+
 import shared.tank.Tank;
 
 public final class TankMapObjectAdapter extends MapObject {
@@ -19,5 +21,10 @@ public final class TankMapObjectAdapter extends MapObject {
     @Override
     public Color getColor() {
         return tank.getColor();
+    }
+
+    @Override
+    public void accept(MapObjectVisitor visitor) {
+        visitor.visitTank(this);
     }
 }

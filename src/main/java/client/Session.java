@@ -517,7 +517,7 @@ public final class Session implements shared.IObserver {
                 continue;
             }
             MapObject other = new TankMapObjectAdapter(tankFor(player), player.x(), player.y());
-            if (mapFacade.overlaps(next, other) && !mapFacade.overlaps(current, other)) {
+            if (mapFacade.isBlockedBy(next, other) && !mapFacade.isBlockedBy(current, other)) {
                 return true;
             }
         }

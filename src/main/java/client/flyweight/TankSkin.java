@@ -7,7 +7,7 @@ public final class TankSkin implements TankSprite {
     private final String team;
     private final SkinImages images;
 
-    TankSkin(String team) {   // package-private: only TankSkinFactory creates skins
+    TankSkin(String team) {   // package-private: only TankSpriteProxy creates skins
         this.team = team;
         this.images = SkinImages.load(team);
     }

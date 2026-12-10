@@ -2,6 +2,8 @@ package shared.map;
 
 import java.awt.Color;
 
+import shared.map.visitor.MapObjectVisitor;
+
 public abstract class MapObject {
     private final int x;
     private final int y;
@@ -20,4 +22,6 @@ public abstract class MapObject {
     public int getWidth() { return width; }
     public int getHeight() { return height; }
     public abstract Color getColor();
+
+    public abstract void accept(MapObjectVisitor visitor);
 }

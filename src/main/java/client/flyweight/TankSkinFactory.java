@@ -4,13 +4,13 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class TankSkinFactory {
-    private final Map<String, TankSkin> skins = new HashMap<>();
+    private final Map<String, TankSprite> skins = new HashMap<>();
 
     public synchronized TankSprite getSkin(String team) {
         String key = "neutral".equals(team) ? "neutral" : "blue".equals(team) ? "blue" : "red";
-        TankSkin skin = skins.get(key);
+        TankSprite skin = skins.get(key);
         if (skin == null) {
-            skin = new TankSkin(key);
+            skin = new TankSpriteProxy(key);
             skins.put(key, skin);
         }
         return skin;
