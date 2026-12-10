@@ -9,8 +9,8 @@ public final class IcefieldMap extends AbstractMap {
 
     @Override
     protected void addTerrain() {
-        addObject("ice", 100, 90, 180, 160, null);
-        addObject("ice", 520, 350, 180, 160, null);
+        addObject("ice", 100, 90, 300, 250, null);
+        addObject("ice", 520, 350, 300, 250, null);
         addObject("water", 330, 205, 140, 190, null);
         addObject("bush", 120, 350, 85, 85, null);
         addObject("bush", 595, 165, 85, 85, null);
