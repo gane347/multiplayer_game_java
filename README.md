@@ -47,8 +47,9 @@ Click the window, then use the arrow keys — your dot is **blue**, the other
 player's dot is **red**, and it updates live as they move.
 
 ## Choose a map
-The default map is `classic`. To use the alternative `icefield` map, set the
-same Java system property when starting the server and every client:
+Available maps are `classic` (default), `icefield`, and `ruins`. When starting
+from the shell scripts, choose the same map on the server and every client.
+You can also select a map with the `game.map` Java system property:
 
 ```bash
 java "-Dgame.map=icefield" -cp target/dots-game.jar server.Server 8887
