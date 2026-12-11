@@ -275,6 +275,15 @@ public final class Session implements shared.IObserver {
         return artifacts.createIterator();
     }
 
+    public List<Artifact> getArtifacts() {
+        List<Artifact> result = new ArrayList<>();
+        ArtifactIterator artifactIterator = artifacts.createIterator();
+        while (artifactIterator.hasNext()) {
+            result.add(artifactIterator.next());
+        }
+        return result;
+    }
+
     /** Shared client-side map state used by both game logic and rendering. */
     public int getMapWidth() { return mapFacade.getWidth(); }
     public int getMapHeight() { return mapFacade.getHeight(); }
